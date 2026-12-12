@@ -1,0 +1,6 @@
+[submodule "vendor/microduck"]
+	path = vendor/microduck
+	url = https://github.com/pollen-robotics/microduck
+	# The pin is the commit named in `vendor/duck-ipc-proto/HEAD_SHA`, and `scripts/sync-proto.sh`
+	# copies the contract out of it. `cargo build` does not need it: the vendored crate is
+	# committed. `git submodule update --init` is for moving the pin.

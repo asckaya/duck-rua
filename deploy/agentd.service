@@ -1,0 +1,33 @@
+[Unit]
+Description=microduck agentd — language in, motion out
+# Not `After=robotd.service`: a duck whose agent cannot reach it must still start, report
+# `robot.unavailable` to the model, and recover when the daemon comes up. Ordering a hard
+# dependency here would turn "the robot daemon restarted" into "the agent is dead".
+After=network-online.target
+Wants=network-online.target
+# This is a *user* unit on purpose. Two things it needs are tied to the account that runs it:
+# the duck's own speaker (`/dev/snd` is group `audio`, and `aplay -D duck_playback` reads
+# /etc/asound.conf), and the settings file under `~/.config/agentd/`. A system unit with
+# `User=microduck` would work but could not be installed without sudo, and the point of this
+# file is that `systemctl --user restart agentd` is the whole restart story.
+
+[Service]
+Type=simple
+ExecStart=%h/agentd/bin/agentd --config %h/.config/agentd/agentd.toml serve --web
+# Named on the command line because the account's own default is the only other candidate, and
+# a person reading this file should be able to see which file the panel is editing.
+Environment=RUST_LOG=warn
+WorkingDirectory=%h
+# journald on this board is not persistent, and a user unit's journal is empty without it — a
+# log nobody can read is how an afternoon goes missing. The file is the log.
+StandardOutput=append:%h/agentd/panel.log
+StandardError=append:%h/agentd/panel.log
+Restart=always
+RestartSec=2
+# One copy owns the socket and the speaker. A second one would answer on the same port and
+# both would play the same sentence.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

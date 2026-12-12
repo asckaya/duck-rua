@@ -1,0 +1,8 @@
+# `padd` is the name of the daemon that drives the pad, not a misspelling of "pad".
+[default.extend-words]
+padd = "padd"
+
+# Generated: the page is a bundle, and the vendored protocol crate is synced from upstream by
+# `scripts/sync-proto.sh`. Typos in either are corrected at their source, not here.
+[files]
+extend-exclude = ["crates/agentd-panel/assets/index.html", "vendor/**"]

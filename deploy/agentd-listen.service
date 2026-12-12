@@ -1,0 +1,27 @@
+[Unit]
+Description=microduck agentd ears — one wake word, then one turn
+# The ears are a second process on purpose. The panel answers questions; this one waits in
+# silence for one word and then holds a conversation. Restarting the page's server must not
+# interrupt a sentence, and a wake word that fires mid-upgrade is a duck talking to itself.
+After=network-online.target agentd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/agentd/bin/agentd --config %h/.config/agentd/agentd.toml listen
+# sherpa-onnx is a C library beside the binary, not inside it. The binary carries an rpath for
+# this directory too; setting it here means a build made somewhere else still starts.
+Environment=LD_LIBRARY_PATH=%h/agentd/lib
+Environment=RUST_LOG=warn
+WorkingDirectory=%h
+# journald on this board is not persistent, and a user unit's journal is empty without it — a
+# log nobody can read is how an afternoon goes missing. The file is the log.
+StandardOutput=append:%h/agentd/listen.log
+StandardError=append:%h/agentd/listen.log
+Restart=always
+RestartSec=3
+# A voice that ends in the middle of a sentence is worse than one that answers late.
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

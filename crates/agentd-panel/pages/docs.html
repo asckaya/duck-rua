@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>agentd · api</title>
+    <style>
+      :root {
+        --ink: #1c1b19;
+        --dim: #6b6862;
+        --line: #dcd8d0;
+        --bg: #faf8f4;
+        --get: #2f6f4f;
+        --post: #8a4b1f;
+        --mono: ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.5 ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+      }
+      header {
+        padding: 18px 22px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+      }
+      h1 { font-size: 15px; margin: 0; letter-spacing: 0.02em; }
+      header span { color: var(--dim); font-size: 12px; }
+      main { display: grid; grid-template-columns: minmax(240px, 30%) 1fr; min-height: calc(100vh - 57px); }
+      nav { border-right: 1px solid var(--line); padding: 10px 0; overflow: auto; }
+      nav button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        background: none;
+        padding: 7px 22px;
+        font: inherit;
+        cursor: pointer;
+        color: var(--ink);
+      }
+      nav button:hover, nav button[aria-current="true"] { background: #f0ece3; }
+      nav code { font-family: var(--mono); font-size: 12.5px; }
+      .verb {
+        display: inline-block;
+        min-width: 42px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .verb.get { color: var(--get); }
+      .verb.post { color: var(--post); }
+      section { padding: 22px; overflow: auto; }
+      h2 { font-size: 16px; margin: 0 0 4px; font-family: var(--mono); font-weight: 600; }
+      h3 {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--dim);
+        margin: 22px 0 6px;
+      }
+      p.lead { margin: 0 0 18px; }
+      pre {
+        font-family: var(--mono);
+        font-size: 12px;
+        background: #f2eee6;
+        border: 1px solid var(--line);
+        padding: 10px 12px;
+        overflow: auto;
+        margin: 0;
+      }
+      table { border-collapse: collapse; font-size: 13px; }
+      td { padding: 2px 16px 2px 0; vertical-align: top; }
+      td:first-child { font-family: var(--mono); color: var(--dim); white-space: nowrap; }
+      .empty { color: var(--dim); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>agentd</h1>
+      <span id="info">reading /api/openapi.json…</span>
+    </header>
+    <main>
+      <nav id="list"></nav>
+      <section id="detail"><p class="empty">Pick an operation.</p></section>
+    </main>
+    <script>
+      const list = document.getElementById('list');
+      const detail = document.getElementById('detail');
+      const info = document.getElementById('info');
+
+      const el = (tag, text) => {
+        const node = document.createElement(tag);
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+
+      function show(path, method, operation) {
+        for (const button of list.querySelectorAll('button')) {
+          button.setAttribute('aria-current', String(button.dataset.key === `${method} ${path}`));
+        }
+        detail.replaceChildren();
+        detail.append(el('h2', path));
+        const verb = el('p');
+        verb.className = 'lead';
+        verb.append(el('strong', method.toUpperCase()), document.createTextNode(' · ' + operation.summary));
+        detail.append(verb);
+
+        const body = operation.requestBody;
+        detail.append(el('h3', 'request body'));
+        if (body) {
+          const media = Object.entries(body.content)[0];
+          const schema = media[1].schema;
+          const name = schema && schema.$ref ? schema.$ref.split('/').pop() : 'inline';
+          detail.append(el('p', `${media[0]} · ${name}`));
+          const shape = document.querySelector(`#schemas > script[data-name="${name}"]`);
+          const pre = el('pre', shape ? shape.textContent : JSON.stringify(schema, null, 2));
+          detail.append(pre);
+        } else {
+          const p = el('p', 'none');
+          p.className = 'empty';
+          detail.append(p);
+        }
+
+        detail.append(el('h3', 'answers'));
+        const table = el('table');
+        for (const [status, answer] of Object.entries(operation.responses)) {
+          const row = el('tr');
+          const code = el('td', status);
+          const text = el('td', answer.description || '');
+          row.append(code, text);
+          table.append(row);
+        }
+        detail.append(table);
+      }
+
+      fetch('/api/openapi.json')
+        .then((response) => response.json())
+        .then((spec) => {
+          info.textContent = `${spec.info.title} ${spec.info.version} · openapi ${spec.openapi}`;
+          const schemas = document.createElement('div');
+          schemas.id = 'schemas';
+          schemas.hidden = true;
+          for (const [name, schema] of Object.entries(spec.components.schemas || {})) {
+            const script = el('script');
+            script.type = 'application/json';
+            script.dataset.name = name;
+            script.textContent = JSON.stringify(schema, null, 2);
+            schemas.append(script);
+          }
+          detail.append(schemas);
+
+          const operations = [];
+          for (const [path, methods] of Object.entries(spec.paths)) {
+            for (const [method, operation] of Object.entries(methods)) {
+              operations.push({ path, method, operation });
+            }
+          }
+          operations.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+          for (const entry of operations) {
+            const button = el('button');
+            button.dataset.key = `${entry.method} ${entry.path}`;
+            const verb = el('span', entry.method);
+            verb.className = `verb ${entry.method}`;
+            button.append(verb, el('code', entry.path));
+            button.onclick = () => show(entry.path, entry.method, entry.operation);
+            list.append(button);
+          }
+          if (operations.length) {
+            const first = operations[0];
+            show(first.path, first.method, first.operation);
+          }
+        })
+        .catch((error) => {
+          info.textContent = `could not read the document: ${error}`;
+        });
+    </script>
+  </body>
+</html>

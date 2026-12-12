@@ -1,0 +1,15 @@
+[project]
+name = "microduck-sim"
+version = "0.1.0"
+description = "A MicroDuck's body in MuJoCo, without the duck"
+readme = "README.md"
+requires-python = ">=3.12"
+# No torch, no warp, no mjlab: this is the body, not the trainer. It steps `mujoco` directly, so the
+# physics is CPU and the download is ~150 MB rather than ~8 GB.
+dependencies = ["mujoco>=3.3", "numpy>=2.0", "onnxruntime>=1.20"]
+
+[tool.uv]
+# An environment, not a package. Nothing imports `microduck_sim` from site-packages: `sim.sh` runs
+# it as `-m microduck_sim.body_server` with `PYTHONPATH=sim`, so an editable install would only add
+# a `.pth` file for the next person to wonder about.
+package = false

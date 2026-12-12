@@ -1,0 +1,49 @@
+<mujoco model="cluttered">
+  <!-- A room with something in it.
+       `scene.xml` ships an empty floor, which makes every walk look successful and every scan
+       look the same. This is the same scene — duck, floor, lighting, keyframes — plus a ball, a
+       table and a crate, so a walk has something to hit and the head camera has something to
+       name.
+
+       `@SCENES@` is replaced with the scene directory at startup (`scripts/sim.sh`): the meshes
+       are not in this repository, and `meshdir` resolves against the top-level file, so it has
+       to be a literal path. -->
+  <include file="@SCENES@/scene.xml"/>
+  <compiler angle="radian" meshdir="@SCENES@/assets" autolimits="true"/>
+
+  <worldbody>
+    <!-- A basketball: free, because a duck that walks into it should move it rather than be
+         stopped by it. 0.6 kg is roughly a real one's mass. -->
+    <body name="ball" pos="1.15 0.25 0.121">
+      <freejoint name="ball_free"/>
+      <geom
+        name="ball_geom"
+        type="sphere"
+        size="0.121"
+        mass="0.6"
+        rgba="0.78 0.33 0.11 1"
+        friction="0.9 0.02 0.001"
+        conaffinity="1"
+        condim="4"
+      />
+    </body>
+
+    <!-- A low table: 72 cm to the top, so it is taller than the duck's head and the ToF sees it. -->
+    <body name="table" pos="0.15 1.65 0">
+      <geom name="table_top" type="box" size="0.55 0.35 0.025" pos="0 0 0.695" rgba="0.52 0.38 0.26 1"/>
+      <geom name="table_leg_a" type="box" size="0.03 0.03 0.335" pos="0.5 0.3 0.335" rgba="0.38 0.28 0.19 1"/>
+      <geom name="table_leg_b" type="box" size="0.03 0.03 0.335" pos="-0.5 0.3 0.335" rgba="0.38 0.28 0.19 1"/>
+      <geom name="table_leg_c" type="box" size="0.03 0.03 0.335" pos="0.5 -0.3 0.335" rgba="0.38 0.28 0.19 1"/>
+      <geom name="table_leg_d" type="box" size="0.03 0.03 0.335" pos="-0.5 -0.3 0.335" rgba="0.38 0.28 0.19 1"/>
+    </body>
+
+    <!-- A crate, static: it is here to be walked around, not into. -->
+    <geom name="crate" type="box" size="0.18 0.18 0.18" pos="-0.85 -0.65 0.18" rgba="0.42 0.47 0.33 1"/>
+
+    <!-- A traffic cone, the one thing in the room with a soft edge the camera can describe. -->
+    <body name="cone" pos="1.05 -0.95 0">
+      <geom name="cone_base" type="box" size="0.13 0.13 0.012" pos="0 0 0.012" rgba="0.85 0.42 0.1 1"/>
+      <geom name="cone_body" type="cylinder" size="0.055 0.13" pos="0 0 0.15" rgba="0.9 0.45 0.12 1"/>
+    </body>
+  </worldbody>
+</mujoco>

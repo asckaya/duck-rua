@@ -1,0 +1,46 @@
+# Contributing
+
+> **English** · [中文](docs/zh-CN/CONTRIBUTING.md)
+
+## Before you commit
+
+```sh
+just            # fmt, TOML, clippy, six feature sets, tests, spelling, front-end output, doc links, licences
+just test lint  # or just the ones you need
+```
+
+One commit, one thing, and the message says what changed and why that change is right. Commit only
+when the tests are green.
+
+## Code
+
+- `agentd-core` pulls in no HTTP, no MCP, no JSON Schema; anything networked lives in `agentd-mcp` /
+  `agentd-panel`.
+- No `unsafe` (the workspace lint is `unsafe_code = "forbid"`).
+- A new feature goes into `justfile`'s `matrix` in the same commit.
+- A tool's name, description and schema are written once, in `crates/agentd-mcp/src/catalog.rs`;
+  MCP, OpenAI and the panel all derive from it.
+- Skill names are read from `robot.policies`, never written as literals.
+- A moving tool must have an end state, a `stop` reason, and a `hint`.
+- Changing the guard order also changes the tests in `crates/agentd-core/src/guard.rs` and
+  `docs/contracts.md`.
+- `vendor/duck-ipc-proto` is never edited by hand; a protocol update goes through
+  `scripts/sync-proto.sh`, and the diff gets read.
+- Comments describe the mechanism and the constraint, not the history of the change.
+
+## Front end
+
+Sources are in `web/`. After a change, `just web` rebuilds; the output
+`crates/agentd-panel/assets/index.html` is committed together with the sources, and CI rebuilds it
+to compare.
+
+## Docs
+
+- Two trees, kept in step: English in place, Chinese under `docs/zh-CN/`. A change to one is a
+  change to both, in the same commit.
+- Write the present state: the interface, the numbers, the commands, what comes back. When a number
+  changes, change it; the reason it changed does not stay in the page.
+- A new page gets a row in `README.md`'s docs table; `scripts/check-docs.sh` checks links and
+  reachability.
+- Proper nouns stay English in both trees: `guard`, `deadman`, `skill`, `harness`, `snapshot`,
+  `stop`.

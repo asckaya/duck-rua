@@ -1,0 +1,27 @@
+[package]
+name = "agentd-test-support"
+description = "A fake robotd: the real protocol, in memory, with no robot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agentd-core.workspace = true
+duck-ipc-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+
+[[bench]]
+name = "observe"
+harness = false
+
+[lints]
+workspace = true

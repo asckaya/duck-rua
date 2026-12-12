@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "microduck": {
+      "command": "agentd",
+      "args": ["--socket", "/run/robotd.sock", "--log", "warn", "serve", "--mcp"]
+    }
+  }
+}

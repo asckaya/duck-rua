@@ -1,0 +1,11 @@
+# Files: everything at the top level and under `crates/`, `sim/`, `.cargo/`. `vendor/` is a
+# generated copy of upstream, and formatting it here would make the next
+# `scripts/sync-proto.sh` show a diff that is ours, not upstream's.
+include = ["Cargo.toml", ".cargo/*.toml", "crates/*/Cargo.toml", "sim/*.toml", "rust-toolchain.toml", "rustfmt.toml"]
+
+# The formatting this repository already writes by hand: four spaces, one array entry per line.
+[formatting]
+indent_string = "    "
+array_auto_collapse = false
+compact_arrays = true
+column_width = 100

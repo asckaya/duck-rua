@@ -1,0 +1,75 @@
+[package]
+name = "agentd-mcp"
+description = "The ten tools, and the ways to reach them: MCP and an LLM loop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# JSON Schema for the tool arguments. One description table serves the MCP client, the LLM
+# loop and the web panel, so the schema has to exist before any of them can be built.
+schema = ["dep:schemars"]
+# Reading and writing `agentd.toml`. Separate from `llm` on purpose: the panel and `serve --mcp`
+# both need to know where the settings live and what is in them, and neither of them runs a model
+# loop. Bundling this with the loop is what used to make `serve --mcp` link a chat client.
+config = ["dep:agentd-config"]
+# Fetching a picture from mediad, and shrinking it to something a model can afford.
+camera = [
+    "dep:base64",
+    "dep:reqwest",
+    "dep:zune-png",
+    "dep:zune-core",
+    "dep:fast_image_resize",
+    "dep:jpeg-encoder",
+]
+# M2: the MCP server, for a client that brings its own brain.
+server = ["schema", "camera", "speech", "config", "dep:rmcp"]
+# M3: the loop that runs here instead, for a duck that brings its own.
+llm = ["schema", "config", "dep:reqwest"]
+# Ears and a mouth: two OpenAI-compatible audio endpoints, each with its own address because
+# they are almost never the same server (SGLang has transcription and no speech route at all).
+speech = ["config", "dep:base64", "dep:reqwest"]
+# TLS, off by default. `reqwest`'s rustls provider is `aws-lc-rs`, which is C, which means a C
+# cross-compiler before this binary can be built at all. Every endpoint a duck talks to is on
+# the same network over plain http — mediad on loopback, the model and the voice servers on the
+# lab LAN — so a cross-compiled agentd links no crypto library and takes four seconds to build.
+# Turn this on for an https endpoint, and bring a C compiler.
+https = ["reqwest?/rustls"]
+# The same tools over streamable HTTP, so a phone, a second robot or a hosted assistant reaches
+# the duck by URL instead of by spawning a child process.
+http = ["server", "rmcp/transport-streamable-http-server", "dep:axum"]
+
+[dependencies]
+agentd-config = { workspace = true, optional = true }
+agentd-core.workspace = true
+duck-ipc-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+axum = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+zune-png = { workspace = true, optional = true }
+zune-core = { workspace = true, optional = true }
+fast_image_resize = { workspace = true, optional = true }
+jpeg-encoder = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+rmcp = { workspace = true, optional = true }
+schemars = { workspace = true, optional = true }
+
+[dev-dependencies]
+agentd-test-support = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies.divan]
+workspace = true
+
+[[bench]]
+name = "pictures"
+harness = false
+required-features = ["camera"]

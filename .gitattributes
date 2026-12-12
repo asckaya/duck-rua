@@ -1,0 +1,21 @@
+# Languages and diffs. Keep the vendored protocol and the built page out of the language bar,
+# and make sure no editor rewrites line endings in files whose bytes matter.
+* text=auto eol=lf
+
+*.rs     text
+*.toml   text
+*.md     text
+*.sh     text eol=lf
+*.py     text
+*.ts     text
+*.tsx    text
+*.css    text
+*.html   text
+
+vendor/**          linguist-vendored
+crates/agentd-mcp/assets/index.html linguist-generated
+web/node_modules/** linguist-vendored
+sim/uv.lock        text
+Cargo.lock         text
+*.png              binary
+*.onnx             binary

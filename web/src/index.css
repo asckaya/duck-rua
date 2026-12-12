@@ -1,0 +1,155 @@
+@import "tailwindcss";
+
+/*
+ * microduck panel — a flight deck for a palm-sized robot.
+ *
+ * One dark material: matte graphite panels, a true black well for anything the robot looks at,
+ * hairlines between instruments. Colour is a signal, never decoration, and each hue means one
+ * thing only:
+ *
+ *   bill  = the duck itself      pond = you, acting      reed = clear      rust = refused
+ *
+ * Type does the same job: the owner speaks in the UI sans, the duck answers in a Ming face, and
+ * every name, number and argument is monospace with tabular figures.
+ */
+
+@theme {
+  --color-void: #0a0c0d;
+  --color-panel: #131719;
+  --color-raise: #1a2024;
+  --color-well: #05080a;
+  --color-line: #242b2f;
+  --color-line-soft: #1a2024;
+
+  --color-ink: #e6e9e6;
+  --color-ink-2: #98a3a1;
+  --color-ink-3: #697573;
+
+  --color-bill: #e9a53f;
+  --color-pond: #5aa9bd;
+  --color-reed: #74b085;
+  --color-rust: #d96a4d;
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
+    "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-ming: "Songti SC", "Songti TC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC",
+    "SimSun", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", Consolas, monospace;
+
+  --radius-panel: 14px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-void);
+    color: var(--color-ink);
+    font: 13.5px/1.55 var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overscroll-behavior: none;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-pond) 35%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-pond);
+    outline-offset: 2px;
+  }
+
+  /* A console is read, not scrolled with a visible scrollbar in the middle of an instrument. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* An instrument sitting on the deck: one hairline, no shadow, no rounding beyond the deck's. */
+  .panel {
+    background: var(--color-panel);
+    border: 1px solid var(--color-line-soft);
+  }
+
+  /* Anything the robot's own sensors produce is cut into the deck, not laid on top of it. */
+  .well {
+    background: var(--color-well);
+    box-shadow: inset 0 1px 0 rgb(0 0 0 / 0.6), inset 0 0 0 1px rgb(255 255 255 / 0.03);
+  }
+
+  /* Corner brackets: the viewfinder's only decoration, drawn as four background gradients. */
+  .brackets::before,
+  .brackets::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-color: color-mix(in oklab, var(--color-ink) 42%, transparent);
+    border-style: solid;
+    pointer-events: none;
+  }
+
+  .brackets::before {
+    top: 10px;
+    left: 10px;
+    border-width: 1px 0 0 1px;
+  }
+
+  .brackets::after {
+    right: 10px;
+    bottom: 10px;
+    border-width: 0 1px 1px 0;
+  }
+
+  .field {
+    width: 100%;
+    background: var(--color-raise);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font: 12px/1.4 var(--font-mono);
+    color: var(--color-ink);
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .field::placeholder {
+    color: var(--color-ink-3);
+  }
+
+  .field:hover {
+    border-color: color-mix(in oklab, var(--color-line) 60%, var(--color-ink-3));
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: var(--color-pond);
+    background: color-mix(in oklab, var(--color-raise) 85%, var(--color-pond));
+  }
+}
+
+/* The page's own grid: header, deck, and (on a phone) the floating talk button. */
+@utility deck {
+  min-height: 0;
+  flex: 1 1 auto;
+}

@@ -1,0 +1,307 @@
+//! `think`: the duck's own loop, against a model that is a TcpListener.
+//!
+//! The loop is the part of this repository with the most ways to be subtly wrong — a tool result
+//! that never reaches the model, an assistant turn not echoed back so the ids do not match, a
+//! failure that leaves a half-finished turn in the transcript. None of that needs a real model to
+//! catch: it needs a server that answers the way one does, and a duck that reports what it was
+//! asked to do.
+#![cfg(all(feature = "think", feature = "fake"))]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use agentd_test_support::FakeOptions;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// One canned answer per request, and the bodies that were sent, so the test can read what the
+/// loop actually said to the model.
+struct Mock {
+    base: String,
+    requests: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Mock {
+    /// `answers` are full OpenAI-shaped replies, in order. The last one repeats if asked again.
+    async fn start(answers: Vec<Value>) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+
+        let seen = Arc::clone(&requests);
+        tokio::spawn(async move {
+            let mut turn = 0;
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let Some(body) = read_request(&mut stream).await else {
+                    continue;
+                };
+                if let Ok(value) = serde_json::from_slice::<Value>(&body) {
+                    seen.lock().expect("lock").push(value);
+                }
+                let answer = answers
+                    .get(turn)
+                    .or_else(|| answers.last())
+                    .cloned()
+                    .unwrap_or_else(|| json!({"choices": [{"message": {"content": "…"}}]}));
+                turn += 1;
+                let payload = answer.to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    payload.len(),
+                    payload
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        Self { base, requests }
+    }
+
+    fn asked(&self) -> Vec<Value> {
+        self.requests.lock().expect("lock").clone()
+    }
+}
+
+/// Read one HTTP request off the wire and hand back its body.
+async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        let read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut chunk))
+            .await
+            .ok()?
+            .ok()?;
+        if read == 0 {
+            return None;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(split) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buffer[..split]).to_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            let start = split + 4;
+            while buffer.len() < start + length {
+                let read = stream.read(&mut chunk).await.ok()?;
+                if read == 0 {
+                    break;
+                }
+                buffer.extend_from_slice(&chunk[..read]);
+            }
+            return Some(buffer[start..(start + length).min(buffer.len())].to_vec());
+        }
+    }
+}
+
+/// A reply that asks for one tool call.
+fn asks_for(name: &str, args: &str) -> Value {
+    json!({
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": format!("call_{name}"),
+                    "type": "function",
+                    "function": {"name": name, "arguments": args},
+                }],
+            }
+        }]
+    })
+}
+
+fn says(text: &str) -> Value {
+    json!({"choices": [{"message": {"role": "assistant", "content": text}}]})
+}
+
+async fn think(
+    socket: &std::path::Path,
+    config: &std::path::Path,
+    goal: &str,
+) -> (bool, String, String) {
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_agentd"))
+        .args([
+            "--socket",
+            socket.to_str().expect("utf-8"),
+            "--config",
+            config.to_str().expect("utf-8"),
+            "--log",
+            "warn",
+            "think",
+            goal,
+        ])
+        .output()
+        .await
+        .expect("spawn agentd");
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[tokio::test]
+async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default())
+        .await
+        .expect("fake robotd");
+
+    let mock = Mock::start(vec![asks_for("where", "{}"), says("你站在原地。")]).await;
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(
+        &config,
+        format!("[llm]\nbase = \"{}\"\nmodel = \"mock\"\n", mock.base),
+    )
+    .expect("write config");
+
+    let (ok, stdout, stderr) = think(&socket, &config, "你在哪").await;
+    assert!(ok, "think failed: {stderr}");
+    assert!(
+        stdout.contains("→ where"),
+        "the page should show the call: {stdout}"
+    );
+    assert!(stdout.contains("✓ where"), "and its result: {stdout}");
+    assert!(stdout.contains("你站在原地。"), "and the answer: {stdout}");
+
+    let asked = mock.asked();
+    assert_eq!(asked.len(), 2, "one turn for the call, one for the answer");
+    assert_eq!(asked[0]["model"], json!("mock"));
+    assert!(
+        asked[0]["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.len() == 19),
+        "the model must be offered the whole catalog: {:?}",
+        asked[0]["tools"].as_array().map(Vec::len)
+    );
+
+    // The second turn is the proof the loop works: the assistant turn was echoed back with its
+    // ids, and the tool's words arrived as a `tool` message the provider can match to them.
+    let second = &asked[1]["messages"];
+    let messages = second.as_array().expect("a message list");
+    assert!(
+        messages.iter().any(
+            |message| message["role"] == json!("user") && message["content"] == json!("你在哪")
+        ),
+        "the question should still be in the transcript: {second}"
+    );
+    let echoed = messages
+        .iter()
+        .find(|message| {
+            message["role"] == json!("assistant") && message.get("tool_calls").is_some()
+        })
+        .expect("the assistant's tool call echoed back");
+    assert_eq!(echoed["tool_calls"][0]["id"], json!("call_where"));
+    let tool = messages
+        .iter()
+        .find(|message| message["role"] == json!("tool"))
+        .expect("a tool result");
+    assert_eq!(tool["tool_call_id"], json!("call_where"));
+    assert!(
+        tool["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("odom")),
+        "the model should be given the tool's own words: {tool}"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_tool_is_reported_to_the_model_not_hidden() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default())
+        .await
+        .expect("fake robotd");
+
+    // A skill this duck does not have: the loop should hand the refusal back and let the model
+    // recover, rather than failing the whole turn.
+    let mock = Mock::start(vec![
+        asks_for("act", r#"{"skill":"fly_away"}"#),
+        says("它没有这个技能，我先站着不动。"),
+    ])
+    .await;
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(
+        &config,
+        format!("[llm]\nbase = \"{}\"\nmodel = \"mock\"\n", mock.base),
+    )
+    .expect("write config");
+
+    let (ok, stdout, _) = think(&socket, &config, "飞起来").await;
+    assert!(ok);
+    assert!(
+        stdout.contains("✗ act"),
+        "a refusal is marked as one: {stdout}"
+    );
+    assert!(
+        stdout.contains("它没有这个技能，我先站着不动。"),
+        "{stdout}"
+    );
+
+    let asked = mock.asked();
+    let tool = asked[1]["messages"]
+        .as_array()
+        .and_then(|messages| {
+            messages
+                .iter()
+                .find(|message| message["role"] == json!("tool"))
+        })
+        .expect("the refusal reached the model");
+    assert!(
+        tool["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("no skill")),
+        "{tool}"
+    );
+}
+
+#[tokio::test]
+async fn a_model_that_is_not_there_is_one_sentence() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default())
+        .await
+        .expect("fake robotd");
+
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(
+        &config,
+        "[llm]\nbase = \"http://127.0.0.1:9/v1\"\nmodel = \"gone\"\n",
+    )
+    .expect("write config");
+
+    let (ok, stdout, stderr) = think(&socket, &config, "在吗").await;
+    assert!(ok, "an unreachable model is not a crash: {stderr}");
+    assert!(
+        stdout.contains("! ") && stdout.contains("127.0.0.1:9"),
+        "the failure should name what it could not reach: {stdout}"
+    );
+    assert!(
+        stderr.is_empty(),
+        "a clean run writes nothing to stderr: {stderr}"
+    );
+}
+
+#[tokio::test]
+async fn with_no_model_configured_the_goal_is_refused_before_anything_moves() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default())
+        .await
+        .expect("fake robotd");
+
+    let config = dir.path().join("agentd.toml");
+    let (ok, stdout, stderr) = think(&socket, &config, "在吗").await;
+    assert!(!ok, "with no model there is nothing to think with");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("no model"),
+        "the sentence should say what is missing and where: {stderr}"
+    );
+}

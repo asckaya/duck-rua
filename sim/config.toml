@@ -1,0 +1,55 @@
+# Everything a stack needs: paths, ports, scene, cameras. `scripts/sim.sh config` prints what this
+# resolves to.
+#
+# A one-off change goes on the command line: `scripts/sim.sh --set media=true up`; a different
+# configuration is a different file: `-c FILE`. No environment variable is read — a stack is this
+# file plus the arguments you typed, and there is no third place for a value to hide.
+# A missing key is an error, not a default: an invisible default is a setting nobody knows about.
+
+# A complete upstream checkout: the MJCF, the meshes, and the robotd/mediad/tofd sources all live
+# inside it. The public repository has only code and none of these assets, so this points at the
+# full robot tree. A relative path resolves against the repository root; to leave this file alone,
+# `--set repo=/path/to/microduck`. The `vendor/microduck` submodule is code only — not enough to
+# run the simulator.
+repo = "~/microduck"
+# Relative to `repo`: the MJCF and the training tree.
+rl = "training/microduck_rl"
+daemons = "daemon/microduck-feetech-src"
+# Blank means "work it out from `rl`"; only write it to use a different mesh set.
+scenes = ""
+# Sockets, logs, scene copies and policies all live here.
+state = "~/.cache/agentd-sim"
+# Blank means `sim/.venv/bin/python`.
+python = ""
+
+# "sim" is an ideal wire; "fidelity" puts drift, latency, dropped frames and voltage sag in front
+# of robotd.
+mode = "sim"
+# `sim/scenes/<name>.xml` is layered over the upstream scene; "empty" is the upstream bare floor.
+scene = "cluttered"
+
+# `view` opens the MuJoCo window (to watch whether the policy is really walking), `camera` renders
+# the head camera, `media` starts mediad too.
+view = false
+camera = false
+media = false
+
+# Write this when the gait model changes; blank is the official `velstand`.
+walk = ""
+
+[ports]
+body = 7801
+frame = 7901
+view = 7902
+media = 8080
+
+[fidelity]
+latency_ms = 45
+scale = 0.94
+
+# Written into robotd.toml (robotd reads TOML only; these few are where its parameters come from).
+[robot]
+policy_enabled = true
+audio_device = "default"
+media_quality = "360p30"
+media_source = "test"

@@ -96,7 +96,7 @@ web/                        面板源码（React + TS + Vite）
 sim/                        MuJoCo body 源码 + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       协议（从上游按 sha 导出，随仓库提交）
 vendor/microduck            submodule：上游 checkout，只在 `just sync-proto` 时用
-scripts/                    还没迁的 shell：deploy.sh / wake-test.sh / fake-*.py
+scripts/                    还没迁的 shell：deploy.sh / fake-*.py
 deploy/                     systemd unit、MCP 客户端配置
 docs/                       上面的表
 ```

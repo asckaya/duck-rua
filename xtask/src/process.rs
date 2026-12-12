@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -215,4 +215,18 @@ pub fn write_file(path: &Path, contents: &str) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))?;
     file.write_all(contents.as_bytes())?;
     Ok(())
+}
+
+/// sherpa-onnx is a C library and `agentd` links it: on the duck it sits in `~/agentd/lib`, on a
+/// laptop wherever it was unpacked. Neither `dyld` nor `ld.so` guesses, so the caller says where.
+pub fn library_path(command: &mut Command, directory: &Option<PathBuf>) {
+    let Some(directory) = directory else { return };
+    for name in ["DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"] {
+        let current = std::env::var(name).unwrap_or_default();
+        let joined = match current.is_empty() {
+            true => directory.display().to_string(),
+            false => format!("{}:{current}", directory.display()),
+        };
+        command.env(name, joined);
+    }
 }

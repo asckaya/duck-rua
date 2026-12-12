@@ -102,7 +102,7 @@ sim/                        the MuJoCo body sources + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       the protocol (exported from upstream by sha, committed with the tree)
 vendor/microduck            submodule: an upstream checkout, used only by `just sync-proto`
 xtask/                      the repository's own commands: docs, sim (cargo xtask …)
-scripts/                    the shell that is left: deploy.sh, wake-test.sh, fake-*.py
+scripts/                    the shell that is left: deploy.sh, fake-*.py
 deploy/                     systemd units, MCP client configuration
 docs/                       the table above
 ```

@@ -24,13 +24,13 @@ x iǎo y ā @小鸭
 
 `@` 后面是命中时报回来的标签——人看见的是汉字，模型看见的是音节。`tokens.txt` 里是声母和
 韵母（`x`、`iǎo`、`y`、`ā`），**关键词里出现一个词表里没有的音节，这一行就永远匹配不
-到**，而且不会有任何报错。改关键词之后先跑 `type` 一遍词表，再跑一次 `scripts/wake-test.sh`。
+到**，而且不会有任何报错。改关键词之后先跑 `type` 一遍词表，再跑一次 `cargo xtask wake-test`。
 
 同音字是同一个词：写「小鸭」，说「小丫」「晓鸦」也会唤醒它。这是拼音方案的必然结果，不是
 缺陷——名字的读音就是唤醒条件，写哪个字是输入法的事。
 
 换名字：把 `deploy/wake-keywords.txt`（部署后是 `~/agentd/models/kws/keywords.txt`）里那一行
-改成你自己的音节，重跑一次 `scripts/wake-test.sh` 看误报和漏报，再 `scripts/service.sh restart listen`。
+改成你自己的音节，重跑一次 `cargo xtask wake-test` 看误报和漏报，再 `scripts/service.sh restart listen`。
 
 ## 模型文件
 
@@ -136,7 +136,7 @@ agentd listen --panel http://127.0.0.1:8770 # 从面板的麦克风取声音，�
 ## 怎么测
 
 ```sh
-scripts/wake-test.sh --model ~/agentd/models/kws --keywords ~/agentd/models/kws/keywords.txt
+cargo xtask wake-test --model ~/agentd/models/kws --keywords ~/agentd/models/kws/keywords.txt
 ```
 
 它用现成的 TTS 合成八句话——四句该唤醒（「小鸭」「小鸭，往前走两步」「你好小鸭」「小鸭小鸭」），
@@ -149,7 +149,7 @@ scripts/wake-test.sh --model ~/agentd/models/kws --keywords ~/agentd/models/kws/
 
 ```sh
 S=$(cargo xtask sim get state)
-scripts/wake-test.sh --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
+cargo xtask wake-test --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
     --socket "$S/duck.sock" --tof "$S/tofd.sock"
 ```
 

@@ -12,6 +12,7 @@ mod process;
 mod sim;
 mod sync_proto;
 mod try_duck;
+mod wake_test;
 
 #[derive(Parser)]
 #[command(
@@ -33,6 +34,8 @@ enum Task {
     SyncProto,
     /// The whole thing, once: simulated duck, panel, and the ears if you ask for them.
     Try(try_duck::Try),
+    /// Does the wake word hear the wake word — and nothing else?
+    WakeTest(wake_test::WakeTest),
 }
 
 fn main() {
@@ -52,6 +55,7 @@ fn run() -> Result<()> {
         Task::Demo { keep } => demo::run(&root, keep),
         Task::SyncProto => sync_proto::run(&root),
         Task::Try(options) => try_duck::run(&root, options),
+        Task::WakeTest(options) => wake_test::run(&root, options),
     }
 }
 

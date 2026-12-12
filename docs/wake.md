@@ -25,14 +25,14 @@ x iǎo y ā @小鸭
 What follows `@` is the label reported back on a hit — a person sees characters, the model sees
 syllables. `tokens.txt` holds initials and finals (`x`, `iǎo`, `y`, `ā`), and **a keyword containing
 one syllable the vocabulary does not have can never match**, silently. After changing a keyword, run
-`type` over the vocabulary once and then `scripts/wake-test.sh` once.
+`type` over the vocabulary once and then `cargo xtask wake-test` once.
 
 Homophones are the same word: written `小鸭`, spoken `小丫` or `晓鸦`, it still wakes. That is what a
 pinyin scheme necessarily does, not a defect — the sound of the name is the condition for waking, and
 which character you write is the input method's business.
 
 To change the name: edit that line of `deploy/wake-keywords.txt` (after deployment,
-`~/agentd/models/kws/keywords.txt`) to your own syllables, run `scripts/wake-test.sh` again to see
+`~/agentd/models/kws/keywords.txt`) to your own syllables, run `cargo xtask wake-test` again to see
 the false accepts and the misses, then `scripts/service.sh restart listen`.
 
 ## The model files
@@ -150,7 +150,7 @@ browser, `--panel` costs two more network hops than `arecord`, so the real robot
 ## How to test it
 
 ```sh
-scripts/wake-test.sh --model ~/agentd/models/kws --keywords ~/agentd/models/kws/keywords.txt
+cargo xtask wake-test --model ~/agentd/models/kws --keywords ~/agentd/models/kws/keywords.txt
 ```
 
 It synthesises eight sentences with the ready-made TTS — four that should wake it (`小鸭`, `小鸭，往前
@@ -163,7 +163,7 @@ Against the simulator (safe: it really walks):
 
 ```sh
 S=$(cargo xtask sim get state)
-scripts/wake-test.sh --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
+cargo xtask wake-test --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
     --socket "$S/duck.sock" --tof "$S/tofd.sock"
 ```
 

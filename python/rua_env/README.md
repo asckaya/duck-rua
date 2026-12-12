@@ -26,6 +26,31 @@ async def group():
         return await pool.rewards()
 ```
 
+## Tasks and rewards
+
+A task is data, a check is code, and the registry is the bridge. Three callables, all optional:
+
+```python
+from rua_env import Task, register_check
+
+register_check("near_origin", lambda episode, args: episode.observation["pose"]["x"] < args["x"])
+
+task = Task(
+    goal="walk a little and look",
+    max_steps=6,
+    success=lambda episode: episode.observation is not None,
+    reward=lambda episode: 0.9 + 0.1 * len(episode.calls("step")),
+    shaping=lambda step, episode: -0.01 if step.failed else 0.0,
+)
+```
+
+`Task` before the run, `Episode` after it: `steps` (every call), `observation` (structured), `text`
+(the same as JSON), `reason`. The budget charges motions, not looks. Task files are TOML and name a
+registered check — `load_task("tasks/corner.toml")`.
+
+The full contract, including what this package promises not to change, is
+[`docs/interface.md`](../../docs/interface.md).
+
 ## Why it is shaped this way
 
 - **One process per episode.** Jobs, guards and the pose are process state; two rollouts sharing

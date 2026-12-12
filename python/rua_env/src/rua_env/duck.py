@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import anyio
+
 from .models import ToolResult
 from .transport import HttpTransport, StdioTransport, Transport
 
@@ -18,6 +20,8 @@ class Duck:
 
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
+        self.server: dict[str, Any] = {}
+        self._closed = False
 
     @classmethod
     async def spawn(
@@ -46,8 +50,24 @@ class Duck:
         await duck._start()
         return duck
 
-    async def call(self, tool: str, **arguments: Any) -> ToolResult:
-        reply = await self._transport.request("tools/call", {"name": tool, "arguments": arguments})
+    async def call(
+        self,
+        tool: str,
+        *,
+        timeout: float | None = None,  # noqa: ASYNC109 — applied with `fail_after`, not slept
+        **arguments: Any,
+    ) -> ToolResult:
+        """One tool call.
+
+        `timeout` is wall-clock seconds; a tool that answers later than that is a tool the episode
+        has already outlived, and `TimeoutError` says so rather than letting a slot hang.
+        """
+        request = self._transport.request("tools/call", {"name": tool, "arguments": arguments})
+        if timeout is not None:
+            with anyio.fail_after(timeout):
+                reply = await request
+        else:
+            reply = await request
         result = reply.get("result", {})
         content = result.get("content", [])
         text = "\n".join(part.get("text", "") for part in content if part.get("type") == "text")
@@ -59,11 +79,19 @@ class Duck:
             job=_job(text),
         )
 
+    async def tools(self) -> list[dict[str, Any]]:
+        """The tool surface as the daemon describes it — what a prompt is rendered from."""
+        reply = await self._transport.request("tools/list", {})
+        return reply.get("result", {}).get("tools", [])
+
     async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         await self._transport.close()
 
     async def _start(self) -> None:
-        await self._transport.request(
+        reply = await self._transport.request(
             "initialize",
             {
                 "protocolVersion": "2025-06-18",
@@ -71,6 +99,10 @@ class Duck:
                 "clientInfo": {"name": "rua-env", "version": "0.1.0"},
             },
         )
+        self.server = reply.get("result", {}).get("serverInfo", {})
+        name = str(self.server.get("name", ""))
+        if "agentd" not in name:
+            raise RuntimeError(f"the thing behind this transport is not agentd: {name!r}")
         await self._transport.notify("notifications/initialized")
 
     async def __aenter__(self) -> Duck:

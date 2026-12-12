@@ -10,6 +10,14 @@ path = "rua_env.models"
 path = "rua_env.transport"
 
 [[modules]]
+path = "rua_env.checks"
+depends_on = ["rua_env.models"]
+
+[[modules]]
+path = "rua_env.tasks"
+depends_on = ["rua_env.checks", "rua_env.models"]
+
+[[modules]]
 path = "rua_env.duck"
 depends_on = ["rua_env.models", "rua_env.transport"]
 
@@ -26,4 +34,12 @@ depends_on = ["rua_env.env", "rua_env.models"]
 
 [[modules]]
 path = "rua_env"
-depends_on = ["rua_env.duck", "rua_env.env", "rua_env.farm", "rua_env.pool", "rua_env.models"]
+depends_on = [
+    "rua_env.checks",
+    "rua_env.duck",
+    "rua_env.env",
+    "rua_env.farm",
+    "rua_env.models",
+    "rua_env.pool",
+    "rua_env.tasks",
+]

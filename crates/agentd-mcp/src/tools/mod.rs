@@ -131,7 +131,10 @@ impl Tools {
     /// nothing and tends to make it retry the same mistake.
     pub async fn call(&self, name: &str, args: Value) -> Output {
         match name {
-            "observe" => self.observe().await,
+            "observe" => match parsed("observe", args) {
+                Ok(args) => self.observe_with(args).await,
+                Err(output) => output,
+            },
             "where" => match parsed("where", args) {
                 Ok(args) => self.where_is(args).await,
                 Err(output) => output,

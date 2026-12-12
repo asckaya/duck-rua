@@ -21,7 +21,20 @@ impl Tools {
 
     /// Everything cheap, in one read. Never moves the robot.
     pub async fn observe(&self) -> Output {
+        self.observe_with(ObserveArgs::default()).await
+    }
+
+    /// The same read, in the shape asked for.
+    ///
+    /// The sentence is what a model reads; the JSON is what a verifier reads. Both come from one
+    /// `Observation`, so a reward that parses the JSON and a policy that reads the sentence can
+    /// never be looking at different facts.
+    pub async fn observe_with(&self, args: ObserveArgs) -> Output {
         match self.observation().await {
+            Some(observation) if args.json => match serde_json::to_string(&observation) {
+                Ok(json) => Output::ok(json),
+                Err(error) => Output::fail(format!("could not serialise the observation: {error}")),
+            },
             Some(observation) => {
                 let mut output = Output::ok(format!(
                     "{}{}{}",
@@ -286,6 +299,17 @@ fn grid_line(grid: &duck_ipc_proto::MapGridResult) -> String {
         share('.'),
         share('#')
     )
+}
+
+/// Parameters of `observe`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct ObserveArgs {
+    /// Return the structured observation as JSON instead of the sentence.
+    ///
+    /// For a verifier, not for a model: the same facts, with numbers a program can read.
+    pub json: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

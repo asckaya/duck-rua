@@ -6,9 +6,27 @@ gives a training loop `reset()` / `call()` / `reward()` — nothing about the ro
 re-implemented here.
 """
 
-from .duck import Duck, ToolResult
-from .env import DuckEnv, Task
+from .checks import CHECKS, REWARDS, register_check, register_reward
+from .duck import Duck
+from .env import DuckEnv
 from .farm import FakeFarm
+from .models import Episode, Step, Task, ToolResult
 from .pool import EnvPool
+from .tasks import load_task, task_from_mapping
 
-__all__ = ["Duck", "DuckEnv", "EnvPool", "FakeFarm", "Task", "ToolResult"]
+__all__ = [
+    "CHECKS",
+    "REWARDS",
+    "Duck",
+    "DuckEnv",
+    "EnvPool",
+    "Episode",
+    "FakeFarm",
+    "Step",
+    "Task",
+    "ToolResult",
+    "load_task",
+    "register_check",
+    "register_reward",
+    "task_from_mapping",
+]

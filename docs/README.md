@@ -21,6 +21,7 @@
 | Getting onto a real duck, cross-compiling, who is driving | [`deploy.md`](deploy.md) |
 | Dead zones, end reasons, scenes and ports | [`simulator.md`](simulator.md) |
 | Claude / a phone / another agent connecting | [`clients.md`](clients.md) |
+| The contract a training repo codes against (episodes, rewards, tasks) | [`interface.md`](interface.md) |
 
 ## The code is the document
 

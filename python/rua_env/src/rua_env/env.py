@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import time
 from pathlib import Path
+from typing import Any
 
 from .duck import Duck
 from .farm import FakeFarm
-from .models import Task, ToolResult
+from .models import Episode, Step, Task, ToolResult
+
+_REPO = Path(__file__).resolve().parents[3]
 
 
 def _repo_root() -> Path:
@@ -25,7 +31,13 @@ def _binary(name: str) -> Path:
 
 
 class DuckEnv:
-    """One duck, one episode, one process pair (`agentd-fake` + `agentd serve --mcp`)."""
+    """One duck, one episode, one process pair (`agentd-fake` + `agentd serve --mcp`).
+
+    `max_steps` is a budget on tool calls that move the robot; `observe`, `wait` and `cancel` are
+    free, because a policy that is charged for looking learns not to look.
+    """
+
+    FREE = frozenset({"observe", "where", "wait", "cancel", "stop"})
 
     def __init__(
         self,
@@ -35,17 +47,27 @@ class DuckEnv:
         task: Task | None = None,
         sitting: bool = False,
         fallen: bool = False,
+        cleanup: bool = False,
     ) -> None:
         self.root = root
         self.speed = speed
-        self.task = task or Task(goal="")
+        self.task = task or Task()
         self.sitting = sitting
         self.fallen = fallen
+        self.cleanup = cleanup
         self._farm: FakeFarm | None = None
         self._duck: Duck | None = None
+        self._steps: list[Step] = []
+        self._used = 0
+        self._shaping = 0.0
+        self._closed = False
 
     async def reset(self) -> ToolResult:
         await self.close()
+        self._closed = False
+        self._steps.clear()
+        self._used = 0
+        self._shaping = 0.0
         self._farm = await FakeFarm.start(
             _binary("agentd-fake"),
             self.root,
@@ -60,13 +82,48 @@ class DuckEnv:
         )
         return await self.observe()
 
-    async def call(self, tool: str, **arguments: object) -> ToolResult:
-        if self._duck is None:
+    async def call(
+        self,
+        tool: str,
+        *,
+        timeout: float | None = None,  # noqa: ASYNC109 — passed to `Duck.call`
+        **arguments: Any,
+    ) -> ToolResult:
+        duck = self._duck
+        if duck is None:
             raise RuntimeError("call reset() before using the environment")
-        return await self._duck.call(tool, **arguments)
+        if tool not in self.FREE and self._used >= self.task.max_steps:
+            return ToolResult(
+                text=f"episode budget exhausted ({self.task.max_steps} steps)", failed=True
+            )
+
+        started = time.perf_counter()
+        try:
+            result = await duck.call(tool, timeout=timeout, **arguments)
+        except TimeoutError:
+            result = ToolResult(text=f"{tool} timed out after {timeout} s", failed=True)
+        elapsed = (time.perf_counter() - started) * 1000
+        step = Step(
+            tool=tool,
+            arguments=arguments,
+            text=result.text,
+            failed=result.failed,
+            job=result.job,
+            ms=elapsed,
+        )
+        self._steps.append(step)
+        if tool not in self.FREE:
+            self._used += 1
+        if self.task.shaping is not None:
+            self._shaping += float(self.task.shaping(step, self.episode()))
+        return result
 
     async def observe(self) -> ToolResult:
         return await self.call("observe")
+
+    async def observe_json(self) -> dict[str, Any]:
+        """The same read, with numbers: what a verifier parses."""
+        return json.loads((await self.call("observe", json=True)).text)
 
     async def step(
         self,
@@ -85,16 +142,47 @@ class DuckEnv:
     async def wait(self, job: int, timeout_s: float = 10.0) -> ToolResult:
         return await self.call("wait", job=job, timeout_s=timeout_s)
 
+    async def cancel(self, job: int) -> ToolResult:
+        return await self.call("cancel", job=job)
+
+    async def tools(self) -> list[dict[str, Any]]:
+        if self._duck is None:
+            raise RuntimeError("call reset() before reading the tools")
+        return await self._duck.tools()
+
+    def episode(self) -> Episode:
+        """The transcript so far. `observation` is filled by `finished()`."""
+        return Episode(
+            task=self.task.goal,
+            steps=list(self._steps),
+            reason="max_steps" if self._used >= self.task.max_steps else "running",
+        )
+
+    async def finished(self) -> Episode:
+        """The episode as a reward sees it: transcript, final observation, why it ended."""
+        observation = await self.observe_json()
+        episode = self.episode()
+        episode.observation = observation
+        episode.text = json.dumps(observation)
+        if episode.reason == "running":
+            episode.reason = "max_steps" if self._used >= self.task.max_steps else "answered"
+        return episode
+
     async def reward(self) -> float:
-        return 1.0 if self.task.success((await self.observe()).text) else 0.0
+        return self.task.score(await self.finished()) + self._shaping
 
     async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         if self._duck is not None:
             await self._duck.close()
             self._duck = None
         if self._farm is not None:
             await self._farm.stop()
             self._farm = None
+        if self.cleanup:
+            shutil.rmtree(self.root, ignore_errors=True)
 
     async def __aenter__(self) -> DuckEnv:
         await self.reset()

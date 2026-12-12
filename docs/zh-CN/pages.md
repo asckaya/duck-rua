@@ -21,6 +21,7 @@
 | 装到真鸭子、交叉编译、谁在开车 | [`deploy.md`](deploy.md) |
 | 死区、终止原因、场景与端口 | [`simulator.md`](simulator.md) |
 | Claude / 手机 / 别的 agent 连上来 | [`clients.md`](clients.md) |
+| 训练仓要照着写的契约（episode、奖励、任务） | [`interface.md`](interface.md) |
 
 ## 代码即文档
 

@@ -150,6 +150,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 commands::listen(
                     &socket,
                     &tof,
+                    &map,
                     &file,
                     commands::Listening {
                         model,

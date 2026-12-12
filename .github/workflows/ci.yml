@@ -89,7 +89,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-machete
-      - run: cargo machete
+      - run: cargo machete --skip vendor
 
   policy:
     runs-on: ubuntu-latest

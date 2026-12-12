@@ -60,8 +60,10 @@ deny:
     cargo deny check
 
 # A dependency nobody names is a dependency nobody updates. Needs `cargo install cargo-machete`.
+# `--skip vendor`: the submodule has its own dependencies and its own maintenance; a finding there
+# is a change to make upstream, not one to paper over here.
 deps:
-    cargo machete
+    cargo machete --skip vendor
 
 lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings

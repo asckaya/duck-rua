@@ -56,15 +56,12 @@ impl Run {
     fn up(&self, ears: bool) -> Result<()> {
         // Running twice is the normal case (a changed binary, a crashed body), so refuse to guess
         // and ask for an explicit down instead of leaving two bodies fighting for port 7801.
-        if let Ok(text) = std::fs::read_to_string(&self.pids) {
-            if let Some(pid) = text
-                .lines()
-                .next()
-                .and_then(|l| l.trim().parse::<u32>().ok())
-            {
-                if process::alive(pid) {
-                    bail!("already running; cargo xtask try --down first");
-                }
+        if let Some(pid) = std::fs::read_to_string(&self.pids)
+            .ok()
+            .and_then(|text| text.lines().next()?.trim().parse::<u32>().ok())
+        {
+            if process::alive(pid) {
+                bail!("already running; cargo xtask try --down first");
             }
         }
         for binary in ["agentd", "fake-robotd"] {

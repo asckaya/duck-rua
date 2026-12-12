@@ -55,7 +55,7 @@ cargo xtask sim -c /tmp/other.toml up                 # 换一份文件
 `assign`。未知键、非法布尔值、非法模式、缺键都是错误。读取用 awk，不依赖 `tomllib`：脚本在
 `sim/.venv` 存在之前就要跑。
 
-`cargo xtask sim get mode|ports.view|state|...` 吐单个值，给别的脚本（`scripts/try.sh`）用；
+`cargo xtask sim get mode|ports.view|state|...` 吐单个值，给别的脚本（`cargo xtask try`）用；
 `cargo xtask sim env` 吐 agent 需要的两个导出。
 
 ## 三级
@@ -81,10 +81,10 @@ cargo xtask sim --set fidelity.scale=0.9 --set fidelity.latency_ms=60 up
 python3 -m unittest discover -s sim -p 'test_*.py'   # 代理自身的 8 个测试
 ```
 
-`scripts/try.sh` 自己不猜 socket：它调 `cargo xtask sim env` 取 `SOCK` 与 `TOF`。
+`cargo xtask try` 自己不猜 socket：它调 `cargo xtask sim env` 取 `SOCK` 与 `TOF`。
 
 相机降质在设置里（`[camera] degrade = true`：模糊、噪点、更重的 JPEG），逼近板载相机的成像。
-`scripts/try.sh` 写的就是这份设置。
+`cargo xtask try` 写的就是这份设置。
 
 ## 场景
 
@@ -98,7 +98,7 @@ python3 -m unittest discover -s sim -p 'test_*.py'   # 代理自身的 8 个测�
 
 ```
 cargo xtask demo                    # L1
-cargo xtask sim up && scripts/try.sh # L2 + 面板
+cargo xtask sim up && cargo xtask try # L2 + 面板
 ```
 
 ## 量死区

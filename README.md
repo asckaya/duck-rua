@@ -24,17 +24,17 @@ answer with a job id immediately; `wait` collects the result (20 s by default).
 | What you want | Command | Needs |
 |---|---|---|
 | Watch how it works | `cargo xtask demo` | Rust |
-| Make a duck walk, talk and see | `scripts/try.sh` | `uv sync` (in `sim/`) + `cargo build -p robotd` |
+| Make a duck walk, talk and see | `cargo xtask try` | `uv sync` (in `sim/`) + `cargo build -p robotd` |
 | Let Claude / a phone / another agent drive it | `serve --mcp` / `serve --http` | the same, or a real duck |
 
 `cargo xtask demo` starts a fake `robotd` (real protocol, real framing, real 500 ms deadman) and
-walks all 19 tools, including one call that gets refused. `scripts/try.sh` starts the MuJoCo duck,
+walks all 19 tools, including one call that gets refused. `cargo xtask try` starts the MuJoCo duck,
 `mediad` (head camera + third-person view) and the web panel; with no model configured it uses
 `scripts/fake-llm.py` and `scripts/fake-speech.py`.
 
 ```sh
-scripts/try.sh            # http://<this machine>:8770
-scripts/try.sh down
+cargo xtask try            # http://<this machine>:8770
+cargo xtask try --down
 ```
 
 ## Where it stands
@@ -55,7 +55,7 @@ scripts/try.sh down
 ```sh
 cargo test --workspace --all-features
 cargo xtask demo
-cargo xtask sim setup && scripts/try.sh
+cargo xtask sim setup && cargo xtask try
 ```
 
 For the board:
@@ -102,7 +102,7 @@ sim/                        the MuJoCo body sources + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       the protocol (exported from upstream by sha, committed with the tree)
 vendor/microduck            submodule: an upstream checkout, used only by `just sync-proto`
 xtask/                      the repository's own commands: docs, sim (cargo xtask …)
-scripts/                    the shell that is left: try.sh, deploy.sh, wake-test.sh, fake-*.py
+scripts/                    the shell that is left: deploy.sh, wake-test.sh, fake-*.py
 deploy/                     systemd units, MCP client configuration
 docs/                       the table above
 ```

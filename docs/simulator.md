@@ -58,7 +58,7 @@ illegal mode or a missing key is an error. It parses with awk rather than `tomll
 script has to run before `sim/.venv` exists.
 
 `cargo xtask sim get mode|ports.view|state|...` prints a single value, for other scripts
-(`scripts/try.sh`); `cargo xtask sim env` prints the two exports the agent needs.
+(`cargo xtask try`); `cargo xtask sim env` prints the two exports the agent needs.
 
 ## Three levels
 
@@ -86,10 +86,10 @@ cargo xtask sim --set fidelity.scale=0.9 --set fidelity.latency_ms=60 up
 python3 -m unittest discover -s sim -p 'test_*.py'   # the proxy's own 8 tests
 ```
 
-`scripts/try.sh` does not guess the socket: it calls `cargo xtask sim env` for `SOCK` and `TOF`.
+`cargo xtask try` does not guess the socket: it calls `cargo xtask sim env` for `SOCK` and `TOF`.
 
 Camera degradation is a setting (`[camera] degrade = true`: blur, noise, heavier JPEG), closing the
-gap to the on-board camera. `scripts/try.sh` writes exactly this setting.
+gap to the on-board camera. `cargo xtask try` writes exactly this setting.
 
 ## Scenes
 
@@ -103,7 +103,7 @@ the one derived from `rl =`). Changing the scene is not changing a file: add ano
 
 ```
 cargo xtask demo                    # L1
-cargo xtask sim up && scripts/try.sh # L2 + the panel
+cargo xtask sim up && cargo xtask try # L2 + the panel
 ```
 
 ## Measuring the dead zone

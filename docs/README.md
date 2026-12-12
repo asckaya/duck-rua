@@ -29,7 +29,7 @@
 - `crates/agentd-panel/src/routes.rs` — every panel route and its timeout
 - `crates/agentd-core/src/guard.rs` — the guard order *is* the order of `check()`
 - `crates/agentd-core/src/motion/` — the gait windows and the end conditions
-- `scripts/try.sh` — one command, everything running
+- `cargo xtask try` — one command, everything running
 
 ## The Chinese tree
 

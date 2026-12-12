@@ -28,6 +28,6 @@
 - `crates/agentd-panel/src/routes.rs` — 面板的每一条路由与它的超时
 - `crates/agentd-core/src/guard.rs` — guard 顺序就是 `check()` 的顺序
 - `crates/agentd-core/src/motion/` — 步态区间与终止条件
-- `scripts/try.sh` — 一条命令跑起来
+- `cargo xtask try` — 一条命令跑起来
 
 新增文档时同时在 `README.md` 的文档表里加一行，并保证被 `docs-check` 通过。

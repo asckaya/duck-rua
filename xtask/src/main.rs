@@ -11,6 +11,7 @@ mod docs;
 mod process;
 mod sim;
 mod sync_proto;
+mod try_duck;
 
 #[derive(Parser)]
 #[command(
@@ -30,6 +31,8 @@ enum Task {
     },
     /// Re-copy `vendor/duck-ipc-proto` from the upstream checkout at its pinned commit.
     SyncProto,
+    /// The whole thing, once: simulated duck, panel, and the ears if you ask for them.
+    Try(try_duck::Try),
 }
 
 fn main() {
@@ -48,6 +51,7 @@ fn run() -> Result<()> {
         Task::Sim(sim) => sim::run(&root, sim),
         Task::Demo { keep } => demo::run(&root, keep),
         Task::SyncProto => sync_proto::run(&root),
+        Task::Try(options) => try_duck::run(&root, options),
     }
 }
 

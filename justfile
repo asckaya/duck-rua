@@ -85,7 +85,7 @@ sim mode="up":
 
 # The whole thing: simulation, both pictures, the panel, and fake models if no key is configured.
 try mode="":
-    scripts/try.sh {{mode}}
+    cargo xtask try {{mode}}
 
 # The panel is React; the built html is committed so `cargo` never needs node.
 web:

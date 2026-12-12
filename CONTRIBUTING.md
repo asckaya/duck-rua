@@ -28,6 +28,15 @@ when the tests are green.
   `cargo xtask sync-proto`, and the diff gets read.
 - Comments describe the mechanism and the constraint, not the history of the change.
 
+## Commands
+
+- A repository command is a subcommand of one binary: `cargo xtask <name>`, listed in
+  `xtask/src/main.rs` (`sim`, `demo`, `try`, `wake-test`, `service`, `deploy`, `sync-proto`,
+  `docs`). A `just` recipe is one line and calls one of them.
+- `scripts/` is not a home for shell. It holds the two Python servers that stand in for the
+  models when no key is configured; a shell script that grows an `if` belongs in `xtask/`, where
+  it compiles, has tests, and uses the same argument parsing as everything else.
+
 ## Front end
 
 Sources are in `web/`. After a change, `just web` rebuilds; the output

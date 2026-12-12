@@ -1,6 +1,6 @@
 # The commands worth remembering. `just` reads this file; every recipe is also in the README, so
 # this is convenience and not documentation. Recipes are deliberately one line each: a recipe with
-# logic belongs in `scripts/`.
+# logic belongs in `xtask/`, where it is Rust, tested, and the same binary CI runs.
 
 # What CI would run, in the order that fails fastest.
 default: fmt-check fmt-toml-check lint matrix test typos web-check docs-check deny
@@ -84,8 +84,20 @@ sim mode="up":
     cargo xtask sim {{mode}}
 
 # The whole thing: simulation, both pictures, the panel, and fake models if no key is configured.
-try mode="":
-    cargo xtask try {{mode}}
+try down="":
+    cargo xtask try {{ if down == "down" { "--down" } else { "" } }}
+
+# Does the wake word hear the wake word — and nothing else? `just wake-test --socket /tmp/x.sock`.
+wake-test *args:
+    cargo xtask wake-test {{args}}
+
+# The duck's systemd user unit: `just service restart listen`.
+service action="status" unit="panel":
+    cargo xtask service {{action}} {{unit}}
+
+# Build for the duck and copy the binary, the settings and (with wake) the models on.
+deploy *args:
+    cargo xtask deploy {{args}}
 
 # The panel is React; the built html is committed so `cargo` never needs node.
 web:

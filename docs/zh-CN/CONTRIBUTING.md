@@ -23,6 +23,14 @@ just test lint  # 或者只跑要跑的那几个
 - `vendor/duck-ipc-proto` 不手改；协议更新走 `cargo xtask sync-proto`，diff 要过一眼。
 - 注释写机制与约束，不写改动过程。
 
+## 命令
+
+- 仓库命令都是同一个二进制的子命令：`cargo xtask <名字>`，清单在 `xtask/src/main.rs`
+  （`sim`、`demo`、`try`、`wake-test`、`service`、`deploy`、`sync-proto`、`docs`）。`just` 的
+  recipe 只有一行，调其中之一。
+- `scripts/` 不是 shell 的落脚处。它放的是没配模型时顶替模型的 Python 服务；shell 脚本一旦长出
+  `if`，就该搬进 `xtask/`——那里会编译、有测试，参数解析也和其他命令一致。
+
 ## 前端
 
 源码在 `web/`。改完 `just web` 重新构建，产物 `crates/agentd-panel/assets/index.html` 与源码

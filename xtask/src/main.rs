@@ -6,9 +6,11 @@
 use anyhow::Result;
 use clap::Parser;
 
+mod demo;
 mod docs;
 mod process;
 mod sim;
+mod sync_proto;
 
 #[derive(Parser)]
 #[command(
@@ -20,6 +22,14 @@ enum Task {
     Docs,
     /// One duck, simulated: MuJoCo on one side, the real `robotd` on the other.
     Sim(sim::Sim),
+    /// A tour of the agent layer, against the fake daemon: no duck, no simulator.
+    Demo {
+        /// Leave the fake daemon up and print the commands to poke it.
+        #[arg(long)]
+        keep: bool,
+    },
+    /// Re-copy `vendor/duck-ipc-proto` from the upstream checkout at its pinned commit.
+    SyncProto,
 }
 
 fn main() {
@@ -36,6 +46,8 @@ fn run() -> Result<()> {
     match Task::parse() {
         Task::Docs => docs::check(&root),
         Task::Sim(sim) => sim::run(&root, sim),
+        Task::Demo { keep } => demo::run(&root, keep),
+        Task::SyncProto => sync_proto::run(&root),
     }
 }
 

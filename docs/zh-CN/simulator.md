@@ -97,7 +97,7 @@ python3 -m unittest discover -s sim -p 'test_*.py'   # 代理自身的 8 个测�
 
 
 ```
-scripts/demo.sh                    # L1
+cargo xtask demo                    # L1
 cargo xtask sim up && scripts/try.sh # L2 + 面板
 ```
 

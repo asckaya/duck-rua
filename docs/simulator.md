@@ -102,7 +102,7 @@ the one derived from `rl =`). Changing the scene is not changing a file: add ano
 `sim/scenes/` and set `scene` in `sim/config.toml` to its name.
 
 ```
-scripts/demo.sh                    # L1
+cargo xtask demo                    # L1
 cargo xtask sim up && scripts/try.sh # L2 + the panel
 ```
 

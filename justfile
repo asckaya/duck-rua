@@ -77,7 +77,7 @@ fake:
     cargo run -p agentd --features fake --bin fake-robotd -- /tmp/duck.sock
 
 demo:
-    scripts/demo.sh
+    cargo xtask demo
 
 # MuJoCo body + robotd --sim. `just sim setup` first.
 sim mode="up":

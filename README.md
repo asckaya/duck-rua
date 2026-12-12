@@ -23,11 +23,11 @@ answer with a job id immediately; `wait` collects the result (20 s by default).
 
 | What you want | Command | Needs |
 |---|---|---|
-| Watch how it works | `scripts/demo.sh` | Rust |
+| Watch how it works | `cargo xtask demo` | Rust |
 | Make a duck walk, talk and see | `scripts/try.sh` | `uv sync` (in `sim/`) + `cargo build -p robotd` |
 | Let Claude / a phone / another agent drive it | `serve --mcp` / `serve --http` | the same, or a real duck |
 
-`scripts/demo.sh` starts a fake `robotd` (real protocol, real framing, real 500 ms deadman) and
+`cargo xtask demo` starts a fake `robotd` (real protocol, real framing, real 500 ms deadman) and
 walks all 19 tools, including one call that gets refused. `scripts/try.sh` starts the MuJoCo duck,
 `mediad` (head camera + third-person view) and the web panel; with no model configured it uses
 `scripts/fake-llm.py` and `scripts/fake-speech.py`.
@@ -54,7 +54,7 @@ scripts/try.sh down
 
 ```sh
 cargo test --workspace --all-features
-scripts/demo.sh
+cargo xtask demo
 cargo xtask sim setup && scripts/try.sh
 ```
 
@@ -102,7 +102,7 @@ sim/                        the MuJoCo body sources + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       the protocol (exported from upstream by sha, committed with the tree)
 vendor/microduck            submodule: an upstream checkout, used only by `just sync-proto`
 xtask/                      the repository's own commands: docs, sim (cargo xtask …)
-scripts/                    the shell that is left: try.sh, deploy.sh, demo.sh, sync-proto.sh, fake-*.py
+scripts/                    the shell that is left: try.sh, deploy.sh, wake-test.sh, fake-*.py
 deploy/                     systemd units, MCP client configuration
 docs/                       the table above
 ```

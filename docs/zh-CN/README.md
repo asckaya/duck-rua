@@ -22,11 +22,11 @@ backend（robotd · mediad · tofd · MuJoCo · LLM / ASR / TTS）
 
 | 想做什么 | 命令 | 需要 |
 |---|---|---|
-| 看它怎么工作 | `scripts/demo.sh` | Rust |
+| 看它怎么工作 | `cargo xtask demo` | Rust |
 | 让鸭子走动、说话、看见 | `scripts/try.sh` | `uv sync`（`sim/`）+ `cargo build -p robotd` |
 | 让 Claude / 手机 / 别的 agent 开它 | `serve --mcp` / `serve --http` | 同上，或一台真鸭子 |
 
-`scripts/demo.sh` 起假 `robotd`（真协议、真 framing、真 500 ms deadman），把 19 个 tool 走一遍，其中
+`cargo xtask demo` 起假 `robotd`（真协议、真 framing、真 500 ms deadman），把 19 个 tool 走一遍，其中
 包含一次被拒绝的调用。`scripts/try.sh` 起 MuJoCo 的鸭子、`mediad`（头相机 + 第三人称视角）、
 网页面板；没有模型配置时用 `scripts/fake-llm.py` + `scripts/fake-speech.py`。
 
@@ -52,7 +52,7 @@ scripts/try.sh down
 
 ```sh
 cargo test --workspace --all-features
-scripts/demo.sh
+cargo xtask demo
 cargo xtask sim setup && scripts/try.sh
 ```
 
@@ -96,7 +96,7 @@ web/                        面板源码（React + TS + Vite）
 sim/                        MuJoCo body 源码 + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       协议（从上游按 sha 导出，随仓库提交）
 vendor/microduck            submodule：上游 checkout，只在 `just sync-proto` 时用
-scripts/                    cargo xtask sim / try.sh / deploy.sh / demo.sh / sync-proto.sh / fake-*.py
+scripts/                    还没迁的 shell：try.sh / deploy.sh / wake-test.sh / fake-*.py
 deploy/                     systemd unit、MCP 客户端配置
 docs/                       上面的表
 ```

@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/check-docs.sh
+      - run: cargo xtask docs
 
   sim:
     runs-on: ubuntu-latest

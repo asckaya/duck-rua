@@ -8,6 +8,7 @@ members = [
     "crates/agentd-panel",
     "crates/agentd-test-support",
     "crates/agentd-wake",
+    "xtask",
 ]
 # Both are their own workspace roots: `duck-ipc-proto` is generated into place by
 # `scripts/sync-proto.sh`, and `microduck` is the submodule the script reads it out of.

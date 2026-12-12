@@ -40,7 +40,7 @@ to compare.
   change to both, in the same commit.
 - Write the present state: the interface, the numbers, the commands, what comes back. When a number
   changes, change it; the reason it changed does not stay in the page.
-- A new page gets a row in `README.md`'s docs table; `scripts/check-docs.sh` checks links and
+- A new page gets a row in `README.md`'s docs table; `cargo xtask docs` checks links and
   reachability.
 - Proper nouns stay English in both trees: `guard`, `deadman`, `skill`, `harness`, `snapshot`,
   `stop`.

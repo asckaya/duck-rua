@@ -32,4 +32,4 @@ just test lint  # 或者只跑要跑的那几个
 
 - 中文为主，专有名词保留英文（`guard`、`deadman`、`skill`、`harness`、`snapshot`、`stop`）。
 - 写当前状态：接口、数字、命令、返回。数字变了就改，删掉的理由不留在文里。
-- 每篇新文档在 `README.md` 的文档表里加一行；`scripts/check-docs.sh` 检查链接与可达性。
+- 每篇新文档在 `README.md` 的文档表里加一行；`cargo xtask docs` 检查链接、锚点与可达性。

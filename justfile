@@ -102,7 +102,7 @@ sim-check:
 
 # Every .md must be reachable from README.md or docs/README.md, and no relative link may dangle.
 docs-check:
-    scripts/check-docs.sh
+    cargo xtask docs
 
 # Everything, including the two checks that need node and uv.
 ci: fmt-check fmt-toml-check lint matrix test typos deny sim-check web-check docs-check

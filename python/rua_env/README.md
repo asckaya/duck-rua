@@ -12,15 +12,17 @@ import anyio
 from pathlib import Path
 from rua_env import DuckEnv, EnvPool, Task
 
+
 async def one():
     task = Task(goal="walk forward", success=lambda text: "gate   clear" in text)
     async with DuckEnv(Path("/tmp/duck-0"), speed=5.0, task=task) as env:
         await env.step(forward=0.2)
         return await env.reward()
 
+
 async def group():
     async with EnvPool(16, Path("/tmp/ducks")) as pool:
-        results = await pool.step(forward=0.2)   # 16 episodes, one task group
+        results = await pool.step(forward=0.2)  # 16 episodes, one task group
         return await pool.rewards()
 ```
 

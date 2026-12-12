@@ -32,9 +32,7 @@ class EnvPool:
     slow `wait` in one slot parks that coroutine, not the other fifteen.
     """
 
-    def __init__(
-        self, n: int, root: Path, *, speed: float = 5.0, task: Task | None = None
-    ) -> None:
+    def __init__(self, n: int, root: Path, *, speed: float = 5.0, task: Task | None = None) -> None:
         self.n = n
         self._envs = [DuckEnv(root / f"worker-{i}", speed=speed, task=task) for i in range(n)]
 

@@ -20,7 +20,7 @@ A duck's state (pose, jobs, map, seat) is process state. One episode is therefor
 `agentd` process in front of one duck:
 
 ```
-agentd-fake --dir DIR --instances 1 --speed 5     # a world (or `sim up` for MuJoCo)
+puppet --dir DIR --instances 1 --speed 5     # a world (or `sim up` for MuJoCo)
 agentd --socket DIR/0/duck.sock --map DIR/0/map.sock serve --mcp
 ```
 

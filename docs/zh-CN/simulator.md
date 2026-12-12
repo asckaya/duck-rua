@@ -150,7 +150,7 @@ python3 -c 'import socket,json;s=socket.create_connection(("127.0.0.1",7801));s.
 RL 要的是 episode，MuJoCo 一个机体占一个核、还是实时——不适合上千条。L1 假鸭天生就是个进程：
 
 ```sh
-cargo run -p agentd-fake -- --dir /tmp/ducks --instances 16 --speed 5
+cargo run -p agentd-puppet -- --dir /tmp/ducks --instances 16 --speed 5
 # <dir>/<n>/duck.sock、<dir>/<n>/map.sock、<dir>/manifest.json
 ```
 

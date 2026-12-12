@@ -19,7 +19,7 @@
 鸭子的状态（位姿、job、地图、坐姿）是进程状态，所以一条 episode 就是一只鸭子前的一个 `agentd`：
 
 ```
-agentd-fake --dir DIR --instances 1 --speed 5     # 一个世界（或 `sim up` 起 MuJoCo）
+puppet --dir DIR --instances 1 --speed 5     # 一个世界（或 `sim up` 起 MuJoCo）
 agentd --socket DIR/0/duck.sock --map DIR/0/map.sock serve --mcp
 ```
 

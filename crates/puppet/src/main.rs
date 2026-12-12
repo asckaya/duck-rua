@@ -1,4 +1,4 @@
-//! `agentd-fake`: the level-1 fake duck as a process, for loops that need many episodes.
+//! `puppet`: the level-1 fake duck as a process, for loops that need many episodes.
 //!
 //! The same `serve_unix` the tests use, plus a fake `mapd` beside each duck, so an RL harness can
 //! start sixteen of them and get sixteen independent worlds on one laptop. There is no physics
@@ -15,7 +15,7 @@ use clap::Parser;
 use serde_json::json;
 
 #[derive(Debug, Parser)]
-#[command(name = "agentd-fake", version, about)]
+#[command(name = "puppet", version, about)]
 struct Args {
     /// Where the instance directories and the manifest are written.
     #[arg(long, value_name = "DIR")]

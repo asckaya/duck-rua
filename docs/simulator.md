@@ -158,7 +158,7 @@ An RL loop needs episodes, and MuJoCo is the wrong shape for a thousand of them:
 core at real time. The level-1 fake is a process for that:
 
 ```sh
-cargo run -p agentd-fake -- --dir /tmp/ducks --instances 16 --speed 5
+cargo run -p agentd-puppet -- --dir /tmp/ducks --instances 16 --speed 5
 # <dir>/<n>/duck.sock, <dir>/<n>/map.sock, <dir>/manifest.json
 ```
 

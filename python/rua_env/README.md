@@ -3,7 +3,7 @@
 Episodes for MicroDuck's tool surface, for RL training and evaluation in Python.
 
 The duck is a process: `agentd serve --mcp` speaks JSON-RPC on stdin/stdout, and either
-`agentd-fake` (no physics, a unicycle, milliseconds) or the MuJoCo stack answers behind it. This
+`puppet` (no physics, a unicycle, milliseconds) or the MuJoCo stack answers behind it. This
 package owns the process lifetime and gives a training loop three verbs — `reset()`, `call()`,
 `reward()` — and nothing about the robot's semantics is re-implemented here.
 

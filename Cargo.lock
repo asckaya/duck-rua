@@ -68,16 +68,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agentd-fake"
-version = "0.1.0"
-dependencies = [
- "agentd-test-support",
- "clap",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "agentd-mcp"
 version = "0.1.0"
 dependencies = [
@@ -117,6 +107,16 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tower-http 0.7.1",
+]
+
+[[package]]
+name = "agentd-puppet"
+version = "0.1.0"
+dependencies = [
+ "agentd-test-support",
+ "clap",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

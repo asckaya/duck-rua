@@ -6,7 +6,7 @@ members = [
     "crates/agentd-core",
     "crates/agentd-mcp",
     "crates/agentd-panel",
-    "crates/agentd-fake",
+    "crates/puppet",
     "crates/agentd-test-support",
     "crates/agentd-wake",
     "xtask",

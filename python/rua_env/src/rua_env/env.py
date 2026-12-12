@@ -26,12 +26,14 @@ def _repo_root() -> Path:
 def _binary(name: str) -> Path:
     candidate = _repo_root() / "target" / "debug" / name
     if not candidate.is_file():
-        raise FileNotFoundError(f"{candidate} is missing — `cargo build -p agentd -p agentd-fake`")
+        raise FileNotFoundError(
+            f"{candidate} is missing — `cargo build -p agentd -p agentd-puppet`"
+        )
     return candidate
 
 
 class DuckEnv:
-    """One duck, one episode, one process pair (`agentd-fake` + `agentd serve --mcp`).
+    """One duck, one episode, one process pair (`puppet` + `agentd serve --mcp`).
 
     `max_steps` is a budget on tool calls that move the robot; `observe`, `wait` and `cancel` are
     free, because a policy that is charged for looking learns not to look.
@@ -69,7 +71,7 @@ class DuckEnv:
         self._used = 0
         self._shaping = 0.0
         self._farm = await FakeFarm.start(
-            _binary("agentd-fake"),
+            _binary("puppet"),
             self.root,
             speed=self.speed,
             sitting=self.sitting,

@@ -16,7 +16,7 @@ def _workdir(directory: Path) -> Path:
     """A directory a Unix socket fits in.
 
     pytest's `tmp_path` is deep enough that `/…/worker-3/0/duck.sock` passes `SUN_LEN`, and the
-    failure surfaces as "agentd-fake exited before it bound its sockets", which is true and
+    failure surfaces as "puppet exited before it bound its sockets", which is true and
     useless. The fake gets a short path when the caller's is too long.
     """
     if len(str(directory)) <= _SOCKET_ROOM:
@@ -26,7 +26,7 @@ def _workdir(directory: Path) -> Path:
 
 
 class FakeFarm:
-    """One `agentd-fake` process with a single instance.
+    """One `puppet` process with a single instance.
 
     A process per episode is the honest reset: jobs, pose, map and seat all live behind the
     socket, so killing the process is the only reset that cannot leave a half-state behind. A
@@ -74,7 +74,7 @@ class FakeFarm:
                     return farm
                 if process.returncode is not None:
                     raise RuntimeError(
-                        "agentd-fake exited before it bound its sockets: "
+                        "puppet exited before it bound its sockets: "
                         f"{(await farm._stderr_tail()).strip()}"
                     )
                 await anyio.sleep(0.01)

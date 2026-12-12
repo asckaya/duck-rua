@@ -27,6 +27,8 @@ struct Panel {
     _control: Control,
     _socket: tempfile::TempDir,
     _config: tempfile::TempDir,
+    /// Kept alive: it drains the child's stdout.
+    _banner: tokio::task::JoinHandle<()>,
 }
 
 impl Drop for Panel {
@@ -70,9 +72,10 @@ impl Panel {
             .expect("agentd should start");
 
         // Port 0 is the operating system's business; the banner says which one it got.
+        // Drain it: the panel prints once more after this banner, and a closed pipe kills the child.
         let stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
+        let mut lines = stdout.lines();
         let url = tokio::time::timeout(Duration::from_secs(20), async {
-            let mut lines = stdout.lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Some(rest) = line.strip_prefix("panel: ") {
                     return rest.trim().to_owned();
@@ -82,6 +85,8 @@ impl Panel {
         })
         .await
         .expect("agentd never printed the address it was serving on");
+        let _banner =
+            tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
 
         Self {
             child,
@@ -90,6 +95,7 @@ impl Panel {
             _control: control,
             _socket: socket,
             _config: config,
+            _banner,
         }
     }
 

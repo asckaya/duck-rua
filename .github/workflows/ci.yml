@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -13,11 +20,10 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          build-warnings: ""
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
@@ -25,9 +31,10 @@ jobs:
   features:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          build-warnings: ""
       - name: every feature combination builds
         run: |
           set -euo pipefail
@@ -43,11 +50,10 @@ jobs:
   cross:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          targets: aarch64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
+          build-warnings: ""
       - name: static aarch64 binary, no C toolchain
         run: |
           set -euo pipefail
@@ -59,40 +65,45 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: cd web && bun install --frozen-lockfile && bun run build
-      - name: the committed page is the one this source builds
-        run: git diff --exit-code -- crates/agentd-panel/assets/index.html
+      - run: git diff --exit-code -- crates/agentd-panel/assets/index.html
 
   deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@cargo-machete
-      - name: a dependency nobody names is a dependency nobody updates
-        run: cargo machete
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete
+      - run: cargo machete
 
   policy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@cargo-deny
-      - name: licences, advisories, one version per crate
-        run: cargo deny check
-      - uses: crate-ci/typos@master
-      - uses: taiki-e/install-action@taplo-cli
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,taplo-cli
+      - run: cargo deny check
+      - uses: crate-ci/typos@v1.53.0
       - run: taplo fmt --check
 
   docs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: scripts/check-docs.sh
 
   sim:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.13.14"
+          enable-cache: true
       - run: cd sim && uv sync --frozen && uv run python -c "import mujoco, onnxruntime, microduck_sim"

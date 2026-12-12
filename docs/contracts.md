@@ -134,6 +134,14 @@ floor, the duck arcs around the target, the distance stops improving, and it end
 - `where`'s `frame` is always `odom`: the origin is fixed at boot, the x axis is the heading at that
   moment, it resets every boot, and it drifts.
 
+## Logs
+
+`tracing`, to stderr, one line per event — stdout belongs to the answer a caller parses. `--log`
+takes a directive list (`agentd=debug,ipc=off`); with no flag the value is `RUST_LOG`, then `warn`.
+`--log-format json` writes one object per line (`timestamp`, `level`, `target`, `fields`), for
+journald or a collector; the text shape colours only when stderr is a terminal and keeps `target`,
+so one crate's noise can be filtered without silencing the rest.
+
 ## The tool surface
 
 - The single source of truth is `crates/agentd-mcp/src/catalog.rs`; MCP's `tools/list`, OpenAI's

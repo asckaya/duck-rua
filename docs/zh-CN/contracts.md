@@ -111,6 +111,13 @@
 - `homed` 有三个值：`true` / `false` / `null`（守护进程尚未回答）。`null` 不等同于 `false`。
 - `where` 的 `frame` 恒为 `odom`：原点在开机时确定，x 轴是那一刻的朝向，每次开机清零，会漂。
 
+## 日志
+
+`tracing`，写 stderr，一条事件一行 —— stdout 只属于调用方要解析的答案。`--log` 收指令列表
+（`agentd=debug,ipc=off`）；不给时取 `RUST_LOG`，再退到 `warn`。`--log-format json` 每行一个对象
+（`timestamp`、`level`、`target`、`fields`），给 journald 或采集器；文本形态只在 stderr 是终端时上色，
+并保留 `target`，可以只关掉某个 crate 的噪声。
+
 ## tool 面
 
 - 唯一真源 `crates/agentd-mcp/src/catalog.rs`；MCP `tools/list`、OpenAI `tools`、面板按钮全部派生。

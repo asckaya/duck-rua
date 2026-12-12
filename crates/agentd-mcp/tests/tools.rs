@@ -11,8 +11,33 @@ use agentd_mcp::tools::{
     PlaceArgs, PlayArgs, PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SpeakArgs, StepArgs,
     Tools, VolumeArgs, WaitArgs, WhereArgs,
 };
-use agentd_test_support::{Control, FakeOptions};
+use agentd_test_support::{Control, FakeOptions, MapControl, MapOptions};
 use std::time::Duration;
+
+/// A fake duck with a fake `mapd` beside it, the way a real one has both daemons.
+async fn tools_with_map(options: MapOptions) -> (Tools, Control, MapControl, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("agentd-map-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a temporary directory");
+    let (map, map_control) = agentd_test_support::spawn_mapd(&dir, options)
+        .await
+        .expect("a fake mapd");
+    let (duck, control) = agentd_test_support::spawn_with(
+        FakeOptions::default(),
+        agentd_core::DuckOptions {
+            map: Some(map),
+            ..Default::default()
+        },
+    )
+    .await;
+    let tools = Tools::new(
+        duck,
+        Voice::silent(),
+        None,
+        Tof::absent("the fake robot has no depth sensor"),
+    );
+    (tools, control, map_control, dir)
+}
 
 async fn tools() -> (Tools, Control) {
     tools_with(FakeOptions::default()).await
@@ -704,6 +729,12 @@ async fn a_rested_duck_stands_up_again() {
         .await;
     assert!(!walked.failed, "{}", walked.text);
     assert!(!walked.text.contains("not_homed"), "{}", walked.text);
+    // `enable` is a notification, so the fake sees it a beat after the tool returns; the suite
+    // runs in parallel and a fixed sleep would either be flaky or slow.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while !control.enabled() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert!(control.enabled(), "the policy is still off");
 }
 
@@ -924,6 +955,105 @@ async fn a_place_remembers_lists_and_forgets() {
     assert!(!forgot.failed, "{}", forgot.text);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn where_in_the_map_frame_reads_the_map_pose() {
+    let (tools, _control, _map, dir) = tools_with_map(MapOptions {
+        pose: Some(duck_ipc_proto::MapPose {
+            x: 1.5,
+            y: -0.5,
+            yaw: 0.3,
+        }),
+        ..MapOptions::default()
+    })
+    .await;
+
+    let output = tools
+        .where_is(WhereArgs {
+            frame: Some("map".into()),
+        })
+        .await;
+    assert!(!output.failed, "{}", output.text);
+    assert!(output.text.contains("frame map"), "{}", output.text);
+    assert!(output.text.contains("+1.500"), "{}", output.text);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_lost_map_refuses_goto_and_says_why() {
+    let (tools, _control, map, dir) = tools_with_map(MapOptions::default()).await;
+    map.lose("carried");
+    // The client polls; one beat of the fake's 50 ms interval is enough for it to notice.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let output = tools
+        .goto(GotoArgs {
+            x: 1.0,
+            y: 0.0,
+            frame: Some("map".into()),
+            ..GotoArgs::default()
+        })
+        .await;
+    assert!(output.failed, "{}", output.text);
+    assert!(output.text.contains("carried"), "{}", output.text);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn observe_summarises_the_grid_and_ships_the_cells() {
+    let (tools, _control, map, dir) = tools_with_map(MapOptions::default()).await;
+    map.set_grid(duck_ipc_proto::MapGridResult {
+        res_m: 0.5,
+        origin: [0.0, 0.0],
+        width: 4,
+        height: 2,
+        cells: "..#?....".to_owned(),
+        ..Default::default()
+    });
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let output = tools.observe().await;
+    assert!(output.text.contains("grid   "), "{}", output.text);
+    assert!(output.text.contains("2.0 × 1.0 m"), "{}", output.text);
+    assert!(output.text.contains("% free"), "{}", output.text);
+    let grid = output.grid.expect("the cells travel with the result");
+    assert_eq!(grid.width, 4);
+    assert_eq!(grid.cells, "..#?....");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn place_remembers_a_point_in_the_map_frame() {
+    let (tools, _control, _map, dir) = tools_with_map(MapOptions {
+        pose: Some(duck_ipc_proto::MapPose {
+            x: 2.0,
+            y: 1.0,
+            yaw: 0.0,
+        }),
+        ..MapOptions::default()
+    })
+    .await;
+    let tools = tools.with_places(dir.join("places.json"));
+
+    let saved = tools
+        .place(PlaceArgs {
+            action: "remember".into(),
+            name: Some("door".into()),
+            frame: Some("map".into()),
+        })
+        .await;
+    assert!(!saved.failed, "{}", saved.text);
+    assert!(saved.text.contains("map"), "{}", saved.text);
+
+    let listed = tools
+        .place(PlaceArgs {
+            action: "list".into(),
+            ..PlaceArgs::default()
+        })
+        .await;
+    assert!(listed.text.contains("door"), "{}", listed.text);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]

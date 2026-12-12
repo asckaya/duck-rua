@@ -265,6 +265,11 @@ pub struct Output {
     /// Kept out of `text` on purpose: a model reads the sentence, a page draws the report, and
     /// neither should have to parse the other.
     pub report: Option<Report>,
+    /// The occupancy grid behind the map line, when `mapd` answered one. A model never reads the
+    /// cells; the panel draws them, and the terminal gets the summary in `text`. Shared with the
+    /// `Map` client rather than copied: a grid is a few thousand characters, and every tool result
+    /// would carry its own copy.
+    pub grid: Option<std::sync::Arc<duck_ipc_proto::MapGridResult>>,
 }
 
 impl Output {
@@ -283,6 +288,9 @@ impl Output {
             if let Some(report) = self.report {
                 map.insert("report".to_owned(), json!(report));
             }
+            if let Some(grid) = &self.grid {
+                map.insert("map".to_owned(), json!(grid.as_ref()));
+            }
             if let Some(job) = self.job {
                 map.insert("job".to_owned(), json!(job));
             }
@@ -297,6 +305,7 @@ impl Output {
             failed: false,
             job: None,
             report: None,
+            grid: None,
         }
     }
 
@@ -307,6 +316,7 @@ impl Output {
             failed: true,
             job: None,
             report: None,
+            grid: None,
         }
     }
 
@@ -335,6 +345,11 @@ impl Output {
 
     pub fn with_job(mut self, job: JobId) -> Self {
         self.job = Some(job);
+        self
+    }
+
+    pub fn with_grid(mut self, grid: std::sync::Arc<duck_ipc_proto::MapGridResult>) -> Self {
+        self.grid = Some(grid);
         self
     }
 }

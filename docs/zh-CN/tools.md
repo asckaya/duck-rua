@@ -6,7 +6,7 @@
 
 | tool | 用途 | 返回 |
 |---|---|---|
-| `observe` | 一次读全：pose、电压、policy、谁在开车、会不会被拒、头部深度最近一格、地图里的位置。不动车 | `text`，可 JSON |
+| `observe` | 一次读全：pose、电压、policy、谁在开车、会不会被拒、头部深度最近一格、地图里的位置、地图有多大。不动车；栅格在 JSON 的 `map` 里 | `text`，可 JSON |
 | `where` | 只要坐标，带 `frame` 名：`odom`（默认）或 `map` | `frame odom  x=… y=… yaw=…`；`frame: map` 需要 `mapd` |
 | `see` | 看一眼前面，可先用 `x`/`y`/`z`（躯干系，米）把头转过去。返回 **图片** 和拍摄时的位姿/时刻，识别交给模型 | `text` + JPEG |
 | `scan` | 转一圈看四周。`steps` 1–8，`images` 0–4（少于步数时等距取），每张约 14 kB base64；首行给出起点位姿与时刻 | `job`，`wait` 得 `text` + 最多 4 张图 |

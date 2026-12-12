@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use duck_ipc_proto::socket::ROBOT;
 
 /// The duck's agent.
@@ -38,12 +38,27 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "FILE")]
     pub config: Option<PathBuf>,
 
-    /// Log filter, as `tracing` directives (`info`, `agentd_core=debug`, …). Logs go to stderr.
-    #[arg(long, global = true, default_value = "warn", value_name = "FILTER")]
-    pub log: String,
+    /// Log filter, as `tracing` directives (`info`, `agentd_core=debug`, `agentd=info,ipc=off`).
+    /// Default: `RUST_LOG`, else `warn`. Logs go to stderr; stdout belongs to the answer.
+    #[arg(long, global = true, value_name = "FILTER")]
+    pub log: Option<String>,
+
+    /// Log shape: `text` for a terminal, `json` for a collector.
+    #[arg(long, global = true, value_enum, default_value_t = LogFormat::Text, value_name = "FORMAT")]
+    pub log_format: LogFormat,
 
     #[command(subcommand)]
     pub command: Command,
+}
+
+/// How a log line is shaped.
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+pub enum LogFormat {
+    /// Human-readable, with a timestamp, coloured when stderr is a terminal.
+    #[default]
+    Text,
+    /// One JSON object per line: for journald, a log collector, or `jq`.
+    Json,
 }
 
 #[derive(Debug, Subcommand)]

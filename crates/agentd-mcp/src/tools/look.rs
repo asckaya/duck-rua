@@ -22,12 +22,18 @@ impl Tools {
     /// Everything cheap, in one read. Never moves the robot.
     pub async fn observe(&self) -> Output {
         match self.observation().await {
-            Some(observation) => Output::ok(format!(
-                "{}{}{}",
-                observation.summary(),
-                self.tof_line(observation.front_m).await,
-                self.map_line().await
-            )),
+            Some(observation) => {
+                let mut output = Output::ok(format!(
+                    "{}{}{}",
+                    observation.summary(),
+                    self.tof_line(observation.front_m).await,
+                    self.map_line().await
+                ));
+                if let Some(grid) = self.duck.map().and_then(|map| map.grid()) {
+                    output = output.with_grid(grid);
+                }
+                output
+            }
             None => Output::fail(NO_OBSERVATION_TEXT),
         }
     }
@@ -38,11 +44,17 @@ impl Tools {
         self.tof.summary(Duration::ZERO, front_m).await
     }
 
-    /// The map, as a line `observe` appends — absent when the robot has no `mapd`.
+    /// The map, as the lines `observe` appends — absent when the robot has no `mapd`.
     async fn map_line(&self) -> String {
         match self.duck.map() {
             None => String::new(),
-            Some(map) => map.summary(Duration::ZERO).await,
+            Some(map) => {
+                let mut line = map.summary(Duration::ZERO).await;
+                if let Some(grid) = map.grid() {
+                    line.push_str(&grid_line(&grid));
+                }
+                line
+            }
         }
     }
 
@@ -253,6 +265,27 @@ pub struct SeeArgs {
     pub z: Option<f64>,
     /// Extra neck pitch, radians. Omitted is level.
     pub neck_pitch: Option<f64>,
+}
+
+/// The occupancy grid, as one line: how big the map is and how much of it is known. The cells
+/// themselves go to the panel, which draws them; a model reads this sentence.
+fn grid_line(grid: &duck_ipc_proto::MapGridResult) -> String {
+    let cells: Vec<char> = grid.cells.chars().collect();
+    if cells.is_empty() || grid.width == 0 || grid.height == 0 {
+        return String::new();
+    }
+    let share =
+        |wanted: char| cells.iter().filter(|cell| **cell == wanted).count() * 100 / cells.len();
+    format!(
+        "grid   {:.1} × {:.1} m, {}×{} cells at {:.2} m, {}% free, {}% occupied\n",
+        grid.width as f64 * grid.res_m,
+        grid.height as f64 * grid.res_m,
+        grid.width,
+        grid.height,
+        grid.res_m,
+        share('.'),
+        share('#')
+    )
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

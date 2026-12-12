@@ -103,6 +103,32 @@ export function MapView({ observation }: { observation: Observation | null }) {
     }
     ctx.globalAlpha = 1;
 
+    // The map `mapd` built: occupied cells, placed by the map-to-odom transform of this instant.
+    // Walls are what a person reads a map for; the free space is already the grid behind them.
+    const grid = observation?.map_grid;
+    if (grid && grid.pose && grid.cells && grid.res_m > 0) {
+      const delta = pose.yaw - grid.pose.yaw;
+      const cos = Math.cos(delta);
+      const sin = Math.sin(delta);
+      const cell = Math.max(grid.res_m * SCALE, 1.5);
+      ctx.fillStyle = tone.ink2;
+      ctx.globalAlpha = 0.55;
+      for (let row = 0; row < grid.height; row += 1) {
+        for (let col = 0; col < grid.width; col += 1) {
+          if (grid.cells[row * grid.width + col] !== '#') continue;
+          const dx = grid.origin[0] + (col + 0.5) * grid.res_m - grid.pose.x;
+          const dy = grid.origin[1] + (row + 0.5) * grid.res_m - grid.pose.y;
+          const wx = pose.x + cos * dx - sin * dy;
+          const wy = pose.y + sin * dx + cos * dy;
+          const px = sx(wx) - cell / 2;
+          const py = sy(wy) - cell / 2;
+          if (px < -cell || py < -cell || px > width || py > height) continue;
+          ctx.fillRect(px, py, cell, cell);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // The origin: where the duck woke up, and the only fixed point in this frame.
     const hx = sx(0);
     const hy = sy(0);

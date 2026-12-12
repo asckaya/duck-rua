@@ -7,7 +7,7 @@ attributed to a `stop`, and every one of them carries a `hint` saying what to do
 
 | tool | what it is for | what comes back |
 |---|---|---|
-| `observe` | one read of everything: pose, voltage, policy, who is driving, whether it would be refused, the nearest zone of head depth, and where the map puts the duck. Moves nothing | `text`, optionally JSON |
+| `observe` | one read of everything: pose, voltage, policy, who is driving, whether it would be refused, the nearest zone of head depth, where the map puts the duck, and how big that map is. Moves nothing; the occupancy cells travel in JSON under `map` | `text`, optionally JSON |
 | `where` | coordinates only, with the `frame` name: `odom` (default) or `map` | `frame odom  x=… y=… yaw=…`; `frame: map` needs `mapd` |
 | `see` | take a look ahead, optionally after aiming the head at `x`/`y`/`z` (trunk frame, metres). Returns an **image** and the pose/time it was taken at; the recognition is the model's job | `text` + JPEG |
 | `scan` | turn around and look. `steps` 1–8, `images` 0–4 (fewer than the steps means evenly spaced), about 14 kB of base64 each; the first line says where and when the sweep started | `job`; `wait` gives `text` + up to 4 pictures |

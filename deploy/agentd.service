@@ -13,9 +13,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%h/agentd/bin/agentd --config %h/.config/agentd/agentd.toml serve --web
+ExecStart=%h/agentd/bin/agentd --config %h/.config/agentd/agentd.toml --log warn serve --web
 # Named on the command line because the account's own default is the only other candidate, and
 # a person reading this file should be able to see which file the panel is editing.
+# The agent reads `RUST_LOG` when `--log` is not given; `--log-format json` is what a collector
+# wants, and the file below is what a person reads.
 Environment=RUST_LOG=warn
 WorkingDirectory=%h
 # journald on this board is not persistent, and a user unit's journal is empty without it — a

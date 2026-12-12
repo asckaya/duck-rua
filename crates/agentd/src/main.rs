@@ -26,7 +26,14 @@ use cli::{Cli, Command};
 async fn main() -> ExitCode {
     // Parsing before logging so `--help` and `--version` never emit a subscriber banner.
     let cli = Cli::parse_args();
-    init_logging(&cli.log);
+    // A flag beats the environment, and the environment beats the default: the systemd unit sets
+    // `RUST_LOG` and a person typing `--log debug` for one run should not edit it.
+    let directive = cli
+        .log
+        .clone()
+        .or_else(|| std::env::var("RUST_LOG").ok())
+        .unwrap_or_else(|| "warn".to_owned());
+    init_logging(&directive, cli.log_format);
 
     match run(cli).await {
         Ok(code) => code,
@@ -235,7 +242,8 @@ pub(crate) async fn wait_for_first_frame(duck: &Duck) -> anyhow::Result<Observat
         .context("gathered no observation from a frame that just arrived")
 }
 
-fn init_logging(directive: &str) {
+fn init_logging(directive: &str, format: crate::cli::LogFormat) {
+    use std::io::IsTerminal;
     use tracing_subscriber::fmt;
     use tracing_subscriber::prelude::*;
 
@@ -245,15 +253,30 @@ fn init_logging(directive: &str) {
     let filter = directive
         .parse::<tracing_subscriber::filter::Targets>()
         .unwrap_or_else(|_| "info".parse().expect("`info` is a level"));
-    // stderr, always: stdout belongs to the machine-readable answer.
-    let _ = tracing_subscriber::registry()
-        .with(
-            fmt::layer()
-                .with_target(false)
-                .with_writer(std::io::stderr)
-                .with_filter(filter),
-        )
-        .try_init();
+    // stderr, always: stdout belongs to the machine-readable answer. Colour only when a person
+    // is reading it — a journal or a pipe gets plain text, and the JSON layer never colours.
+    let teletype = std::io::stderr().is_terminal();
+    let _ = match format {
+        crate::cli::LogFormat::Text => tracing_subscriber::registry()
+            .with(
+                fmt::layer()
+                    .with_target(true)
+                    .with_ansi(teletype)
+                    .with_timer(fmt::time::SystemTime)
+                    .with_writer(std::io::stderr)
+                    .with_filter(filter),
+            )
+            .try_init(),
+        crate::cli::LogFormat::Json => tracing_subscriber::registry()
+            .with(
+                fmt::layer()
+                    .json()
+                    .with_timer(fmt::time::SystemTime)
+                    .with_writer(std::io::stderr)
+                    .with_filter(filter),
+            )
+            .try_init(),
+    };
 }
 
 /// `~` is how a person writes a path in a settings file; the kernel is not a person.

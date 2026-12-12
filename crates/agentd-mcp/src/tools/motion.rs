@@ -152,13 +152,15 @@ impl Tools {
             .position(Duration::from_millis(600))
             .await
             .map_err(|why| format!("map frame: {why}"))?;
-        let delta = state.odom.yaw - here.yaw;
-        let (sin, cos) = delta.sin_cos();
-        let (dx, dy) = (x - here.x, y - here.y);
-        let ox = state.odom.position[0] + cos * dx - sin * dy;
-        let oy = state.odom.position[1] + sin * dx + cos * dy;
-        let odom_yaw = yaw.map(|yaw| state.odom.yaw + (yaw - here.yaw));
-        Ok((ox, oy, odom_yaw))
+        Ok(map_to_odom(
+            state.odom.position[0],
+            state.odom.position[1],
+            state.odom.yaw,
+            &here,
+            x,
+            y,
+            yaw,
+        ))
     }
 
     /// Drive at a fixed twist for a fixed time. Takes raw velocity, still has an end.
@@ -505,4 +507,61 @@ pub struct ScanArgs {
     /// Fewer pictures than headings are spread evenly rather than taken from the front: half a
     /// sweep of the room is not a smaller look at the room, it is a look at half of it.
     pub images: Option<u32>,
+}
+
+/// A map-frame point, in the odometry frame of one instant: the two poses differ by a rigid
+/// transform, and applying it is the whole conversion. Split out so the arithmetic can be tested
+/// without a daemon.
+fn map_to_odom(
+    ox: f64,
+    oy: f64,
+    oyaw: f64,
+    here: &duck_ipc_proto::MapPose,
+    x: f64,
+    y: f64,
+    yaw: Option<f64>,
+) -> (f64, f64, Option<f64>) {
+    let delta = oyaw - here.yaw;
+    let (sin, cos) = delta.sin_cos();
+    let (dx, dy) = (x - here.x, y - here.y);
+    (
+        cos.mul_add(dx, ox) - sin * dy,
+        sin.mul_add(dx, cos * dy) + oy,
+        yaw.map(|yaw| oyaw + (yaw - here.yaw)),
+    )
+}
+
+#[cfg(test)]
+mod map_frame_tests {
+    use super::map_to_odom;
+    use duck_ipc_proto::MapPose;
+
+    #[test]
+    fn a_map_point_rotates_into_odometry() {
+        // No rotation between the frames, so the target is the map point plus the offset between
+        // where the duck stands in each: odom (3, 1) is map (0, 0), a map target is 4 m ahead.
+        let here = MapPose {
+            x: 0.0,
+            y: 0.0,
+            yaw: 0.0,
+        };
+        let (x, y, yaw) = map_to_odom(3.0, 1.0, 0.0, &here, 4.0, 1.0, Some(0.5));
+        assert!((x - 7.0).abs() < 1e-9, "x was {x}");
+        assert!((y - 2.0).abs() < 1e-9, "y was {y}");
+        assert!((yaw.expect("a heading") - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_heading_difference_turns_the_offset() {
+        // Odom yaw is a quarter turn ahead of the map yaw, so a target to the map's left is
+        // behind the duck in odom: (0, 1) turns into (−1, 0).
+        let here = MapPose {
+            x: 0.0,
+            y: 0.0,
+            yaw: 0.0,
+        };
+        let (x, y, _) = map_to_odom(0.0, 0.0, std::f64::consts::FRAC_PI_2, &here, 0.0, 1.0, None);
+        assert!((x + 1.0).abs() < 1e-9, "x was {x}");
+        assert!(y.abs() < 1e-9, "y was {y}");
+    }
 }

@@ -404,6 +404,10 @@ impl Sim {
 /// Write the answers somebody has to send. Kept apart from the loop so no lock is held across
 /// an `await` — the fake serialises every frame like the real daemon does, and a mutex across
 /// a write is how a fake develops its own deadlock.
+mod mapd;
+
+pub use mapd::{MapControl, MapOptions, spawn_mapd};
+
 /// One frame on the wire: compact JSON, no newline (the writer adds it).
 fn frame_json(frame: &impl serde::Serialize) -> String {
     serde_json::to_string(frame).expect("a frame the fake built must serialise")

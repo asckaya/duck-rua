@@ -17,8 +17,10 @@ Sharing a port with `/mcp`: `serve --web --addr 0.0.0.0:8770 --http 0.0.0.0:8770
 ## Layout
 
 - Left column: two pictures (the head camera, which is what the duck sees, and the simulator's
-  third-person view), and below them a readout bar, the head depth grid, an odometry minimap, WASD
-  driving, `STOP`, the skill buttons read from `robot.policies`, and the sound buttons.
+  third-person view), and below them a readout bar, the head depth grid, the odometry minimap, WASD
+  driving, `STOP`, the skill buttons read from `robot.policies`, and the sound buttons. The minimap
+  draws the map `mapd` built as occupied cells under the trail: walls only, placed with the
+  map-to-odom transform of the same instant, so they sit still while the duck walks.
 - Right column: the conversation. One line per tool call, with any returned image hanging off that
   line as a thumbnail; a text box and a microphone at the bottom. Once there is something to clear, a
   `新对话` appears in the header: it empties this page and makes the model forget the whole

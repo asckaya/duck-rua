@@ -19,6 +19,20 @@ export type Motors = { max_c: number; hottest: string };
 export type Hearing = { petting: boolean; noises: number; voices: number };
 export type Life = { boots: number; falls: number; distance_m: number; powered_s: number };
 
+/**
+ * The occupancy grid `mapd` last answered. Row-major from the lowest y, one character per cell:
+ * `?` unknown, `.` free, `#` occupied.
+ */
+export type MapGrid = {
+  res_m: number;
+  origin: [number, number];
+  width: number;
+  height: number;
+  cells: string;
+  /** Where the duck was in the map when this grid was drawn — the map-to-odom transform. */
+  pose?: { x: number; y: number; yaw: number };
+};
+
 export type Observation = {
   t: number;
   frame: string;
@@ -52,6 +66,8 @@ export type Observation = {
   life: Life | null;
   /** What the handheld pad's buttons run. null when this daemon publishes no bindings. */
   pad: Pad | null;
+  /** The map `mapd` is building, when there is one. */
+  map_grid?: MapGrid;
 };
 
 /**

@@ -224,6 +224,10 @@ pub struct Observation {
     /// Head joint angles, in `robot.model`'s `head_joints` order when the model has answered.
     pub head: Vec<f64>,
     pub head_joints: Vec<String>,
+    /// The occupancy grid `mapd` last answered, when there is one. The panel draws it; `summary`
+    /// turns the same bytes into a sentence for the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_grid: Option<duck_ipc_proto::MapGridResult>,
     pub hearing: Option<Hearing>,
     /// Joints whose impact guard tripped on the last frame, as `name(flag)`.
     pub impacts: Vec<String>,
@@ -417,6 +421,10 @@ impl Observation {
                 }),
             head: state.head.to_vec(),
             head_joints,
+            map_grid: duck
+                .map()
+                .and_then(|map| map.grid())
+                .map(|grid| (*grid).clone()),
             hearing: state.hearing.map(|hearing| Hearing {
                 petting: hearing.petting,
                 noises: u64::from(hearing.noises),

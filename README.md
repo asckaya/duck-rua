@@ -100,9 +100,10 @@ crates/agentd-panel/pages   hand-written pages (OpenAPI's docs.html); the build 
 web/                        panel sources (React + TS + Vite)
 sim/                        the MuJoCo body sources + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       the protocol (exported from upstream by sha, committed with the tree)
-vendor/microduck            submodule: an upstream checkout, used only by `just sync-proto`
-xtask/                      the repository's own commands: docs, sim (cargo xtask …)
-scripts/                    the shell that is left: deploy.sh, fake-*.py
+vendor/microduck            submodule: an upstream checkout, used only by `cargo xtask sync-proto`
+xtask/                      every repository command: sim, demo, try, wake-test, service, deploy,
+                            sync-proto, docs — `cargo xtask <name>`
+scripts/                    the two Python fakes, fake-llm.py and fake-speech.py
 deploy/                     systemd units, MCP client configuration
 docs/                       the table above
 ```

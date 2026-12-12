@@ -17,9 +17,9 @@ agentd 读 `robotd.sock`，运行用户要在 `robot` 组。识别与合成在�
 ## 脚本
 
 ```
-scripts/deploy.sh                  # 编译 + 拷上去 + 只读自检 + 从板子测端点
-scripts/deploy.sh --check-only      # 只测端点
-scripts/deploy.sh --dry-run         # 只打印会做什么
+cargo xtask deploy                  # 编译 + 拷上去 + 只读自检 + 从板子测端点
+cargo xtask deploy --check-only      # 只测端点
+cargo xtask deploy --dry-run         # 只打印会做什么
 ```
 
 步骤：交叉编译 → 打印 host / arch / uptime / 空闲内存 / socket 是否存在 / 是否有别的 agentd 在跑
@@ -43,13 +43,13 @@ RUSTFLAGS="-C linker=rust-lld" cargo build --release --target aarch64-unknown-li
 | `--features web,think,mcp,wake` | 10.8 MB | 要（`aarch64-linux-gnu-gcc`） |
 
 `wake` 是唯一改动**目标三元组**的 feature：它要 `libsherpa-onnx-c-api.so` 与
-`libonnxruntime.so`（41 MB，glibc 的），静态 musl 链不上。于是 `deploy.sh` 看到 `wake` 就改用
+`libonnxruntime.so`（41 MB，glibc 的），静态 musl 链不上。于是 `cargo xtask deploy` 看到 `wake` 就改用
 `aarch64-unknown-linux-gnu`，并顺带把两个 `.so`、四个模型文件和 `deploy/wake-keywords.txt`
 一起拷到 `~/agentd/lib`、`~/agentd/models/kws`。两样东西都是一次性下载，缓存在 `.cache/`
 （已在 `.gitignore`），第一次部署会多花 45 MB 流量。
 
 ```sh
-AGENTD_DEPLOY_FEATURES=web,think,mcp,wake ./scripts/deploy.sh
+cargo xtask deploy --features web,think,mcp,wake
 ```
 
 默认不带 TLS。端点换成 https 时把 `https` 加进 `AGENTD_DEPLOY_FEATURES`，并准备 C 交叉编译链。

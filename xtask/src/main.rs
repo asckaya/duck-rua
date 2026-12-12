@@ -7,6 +7,7 @@ use anyhow::Result;
 use clap::Parser;
 
 mod demo;
+mod deploy;
 mod docs;
 mod process;
 mod service;
@@ -39,6 +40,8 @@ enum Task {
     WakeTest(wake_test::WakeTest),
     /// The duck's systemd user unit: install, restart, status, logs, stop, uninstall.
     Service(service::Service),
+    /// Build for the duck, check what is already there, and copy the binary and the settings on.
+    Deploy(deploy::Deploy),
 }
 
 fn main() {
@@ -60,6 +63,7 @@ fn run() -> Result<()> {
         Task::Try(options) => try_duck::run(&root, options),
         Task::WakeTest(options) => wake_test::run(&root, options),
         Task::Service(options) => service::run(&root, options),
+        Task::Deploy(options) => deploy::run(&root, options),
     }
 }
 

@@ -19,9 +19,9 @@ synthesis are on the network and take no sound card on the board.
 ## Scripts
 
 ```
-scripts/deploy.sh                  # build + copy up + read-only self-check + hit the endpoints from the board
-scripts/deploy.sh --check-only      # endpoints only
-scripts/deploy.sh --dry-run         # print what it would do
+cargo xtask deploy                  # build + copy up + read-only self-check + hit the endpoints from the board
+cargo xtask deploy --check-only      # endpoints only
+cargo xtask deploy --dry-run         # print what it would do
 ```
 
 The steps: cross-compile → print host / arch / uptime / free memory / whether the socket is there /
@@ -46,14 +46,14 @@ RUSTFLAGS="-C linker=rust-lld" cargo build --release --target aarch64-unknown-li
 | `--features web,think,mcp,wake` | 10.8 MB | yes (`aarch64-linux-gnu-gcc`) |
 
 `wake` is the one feature that changes the **target triple**: it wants `libsherpa-onnx-c-api.so` and
-`libonnxruntime.so` (41 MB, glibc), and static musl will not link them. So `deploy.sh` on seeing
+`libonnxruntime.so` (41 MB, glibc), and static musl will not link them. So `cargo xtask deploy` on seeing
 `wake` switches to `aarch64-unknown-linux-gnu`, and copies the two `.so` files, four models and
 `deploy/wake-keywords.txt` up into `~/agentd/lib` and `~/agentd/models/kws` as well. Both are
 one-time downloads cached in `.cache/` (already in `.gitignore`), so the first deployment costs an
 extra 45 MB of traffic.
 
 ```sh
-AGENTD_DEPLOY_FEATURES=web,think,mcp,wake ./scripts/deploy.sh
+cargo xtask deploy --features web,think,mcp,wake
 ```
 
 The default carries no TLS. To talk to an https endpoint, add `https` to `AGENTD_DEPLOY_FEATURES`

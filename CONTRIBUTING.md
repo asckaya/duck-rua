@@ -25,7 +25,7 @@ when the tests are green.
 - Changing the guard order also changes the tests in `crates/agentd-core/src/guard.rs` and
   `docs/contracts.md`.
 - `vendor/duck-ipc-proto` is never edited by hand; a protocol update goes through
-  `scripts/sync-proto.sh`, and the diff gets read.
+  `cargo xtask sync-proto`, and the diff gets read.
 - Comments describe the mechanism and the constraint, not the history of the change.
 
 ## Front end

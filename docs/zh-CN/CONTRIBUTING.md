@@ -20,7 +20,7 @@ just test lint  # 或者只跑要跑的那几个
 - skill 名从 `robot.policies` 读，不写字面量。
 - 移动类 tool 必须有终点、`stop` 原因和 `hint`。
 - guard 的顺序改动要连带 `crates/agentd-core/src/guard.rs` 的测试与 `docs/contracts.md`。
-- `vendor/duck-ipc-proto` 不手改；协议更新走 `scripts/sync-proto.sh`，diff 要过一眼。
+- `vendor/duck-ipc-proto` 不手改；协议更新走 `cargo xtask sync-proto`，diff 要过一眼。
 - 注释写机制与约束，不写改动过程。
 
 ## 前端

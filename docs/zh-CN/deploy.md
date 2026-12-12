@@ -57,14 +57,14 @@ AGENTD_DEPLOY_FEATURES=web,think,mcp,wake ./scripts/deploy.sh
 ## 开机自起
 
 `deploy/agentd.service` 是一个 **user unit**，跑在鸭子自己的账号下：喇叭是 `audio` 组里的
-`/dev/snd`，配置在 `~/.config/agentd/`，两者都属于账号。`scripts/service.sh` 是它的全部用法：
+`/dev/snd`，配置在 `~/.config/agentd/`，两者都属于账号。`cargo xtask service` 是它的全部用法：
 
 ```sh
-./scripts/service.sh install     # 复制 unit、enable --now、开 linger
-./scripts/service.sh restart
-./scripts/service.sh status
-./scripts/service.sh logs
-./scripts/service.sh uninstall
+cargo xtask service install     # 复制 unit、enable --now、开 linger
+cargo xtask service restart
+cargo xtask service status
+cargo xtask service logs
+cargo xtask service uninstall
 ```
 
 unit 的 `ExecStart` 用 `--config %h/.config/agentd/agentd.toml` 指名文件。除了这个路径，

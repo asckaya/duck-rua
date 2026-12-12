@@ -109,4 +109,4 @@ ci: fmt-check fmt-toml-check lint matrix test typos deny sim-check web-check doc
 
 # Move to a new upstream protocol commit and review the diff it makes.
 sync-proto:
-    scripts/sync-proto.sh
+    cargo xtask sync-proto

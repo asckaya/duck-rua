@@ -11,7 +11,7 @@ Apache-2.0, at the commit recorded in `vendor/duck-ipc-proto/HEAD_SHA`.
 
 It is committed rather than downloaded so that a fresh clone builds, and so that a protocol change
 arrives as a reviewable diff instead of as a surprise at runtime. The `.gitmodules` submodule
-`vendor/microduck` is the checkout `scripts/sync-proto.sh` reads it out of, and exists only for
+`vendor/microduck` is the checkout `cargo xtask sync-proto` reads it out of, and exists only for
 moving the pin: `cargo build` never needs it. Only its own licensing applies to those files; ours
 does not overwrite it.
 

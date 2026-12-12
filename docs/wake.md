@@ -33,7 +33,7 @@ which character you write is the input method's business.
 
 To change the name: edit that line of `deploy/wake-keywords.txt` (after deployment,
 `~/agentd/models/kws/keywords.txt`) to your own syllables, run `cargo xtask wake-test` again to see
-the false accepts and the misses, then `scripts/service.sh restart listen`.
+the false accepts and the misses, then `cargo xtask service restart listen`.
 
 ## The model files
 
@@ -189,8 +189,8 @@ Without `wake` it is still static musl; with `wake` it is a gnu target plus two 
 ## One user unit
 
 ```sh
-scripts/service.sh install            # the panel: agentd serve --web
-scripts/service.sh install listen     # the ear: agentd listen
+cargo xtask service install            # the panel: agentd serve --web
+cargo xtask service install listen     # the ear: agentd listen
 ```
 
 `listen` running as a service has no stdin; every turn goes to the journal:

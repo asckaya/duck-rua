@@ -11,7 +11,7 @@ members = [
     "xtask",
 ]
 # Both are their own workspace roots: `duck-ipc-proto` is generated into place by
-# `scripts/sync-proto.sh`, and `microduck` is the submodule the script reads it out of.
+# `cargo xtask sync-proto`, and `microduck` is the submodule the script reads it out of.
 # Without this cargo sees other roots in one tree and refuses to build at all.
 exclude = ["vendor/duck-ipc-proto", "vendor/microduck"]
 

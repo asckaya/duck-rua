@@ -63,14 +63,14 @@ and have a C cross toolchain ready.
 
 `deploy/agentd.service` is a **user unit**, running under the duck's own account: the speaker is
 `/dev/snd` in the `audio` group and the config is in `~/.config/agentd/`, both of which belong to
-that account. `scripts/service.sh` is its whole interface:
+that account. `cargo xtask service` is its whole interface:
 
 ```sh
-./scripts/service.sh install     # copy the unit, enable --now, turn on linger
-./scripts/service.sh restart
-./scripts/service.sh status
-./scripts/service.sh logs
-./scripts/service.sh uninstall
+cargo xtask service install     # copy the unit, enable --now, turn on linger
+cargo xtask service restart
+cargo xtask service status
+cargo xtask service logs
+cargo xtask service uninstall
 ```
 
 The unit's `ExecStart` names the file with `--config %h/.config/agentd/agentd.toml`. Apart from

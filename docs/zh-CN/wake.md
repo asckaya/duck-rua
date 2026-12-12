@@ -30,7 +30,7 @@ x iǎo y ā @小鸭
 缺陷——名字的读音就是唤醒条件，写哪个字是输入法的事。
 
 换名字：把 `deploy/wake-keywords.txt`（部署后是 `~/agentd/models/kws/keywords.txt`）里那一行
-改成你自己的音节，重跑一次 `cargo xtask wake-test` 看误报和漏报，再 `scripts/service.sh restart listen`。
+改成你自己的音节，重跑一次 `cargo xtask wake-test` 看误报和漏报，再 `cargo xtask service restart listen`。
 
 ## 模型文件
 
@@ -175,8 +175,8 @@ cargo xtask wake-test --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
 ## 一个用户单元
 
 ```sh
-scripts/service.sh install            # 面板：agentd serve --web
-scripts/service.sh install listen     # 耳朵：agentd listen
+cargo xtask service install            # 面板：agentd serve --web
+cargo xtask service install listen     # 耳朵：agentd listen
 ```
 
 `listen` 常驻时没有 stdin；每一轮写到 journal：

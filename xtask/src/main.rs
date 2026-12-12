@@ -9,6 +9,7 @@ use clap::Parser;
 mod demo;
 mod docs;
 mod process;
+mod service;
 mod sim;
 mod sync_proto;
 mod try_duck;
@@ -36,6 +37,8 @@ enum Task {
     Try(try_duck::Try),
     /// Does the wake word hear the wake word — and nothing else?
     WakeTest(wake_test::WakeTest),
+    /// The duck's systemd user unit: install, restart, status, logs, stop, uninstall.
+    Service(service::Service),
 }
 
 fn main() {
@@ -56,6 +59,7 @@ fn run() -> Result<()> {
         Task::SyncProto => sync_proto::run(&root),
         Task::Try(options) => try_duck::run(&root, options),
         Task::WakeTest(options) => wake_test::run(&root, options),
+        Task::Service(options) => service::run(&root, options),
     }
 }
 

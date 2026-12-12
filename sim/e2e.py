@@ -19,6 +19,7 @@ parser.add_argument("--agentd", required=True)
 parser.add_argument("--socket", required=True)
 parser.add_argument("--tof", required=True)
 parser.add_argument("--map", required=True)
+parser.add_argument("--camera-url", default="http://127.0.0.1:8080/frame")
 args = parser.parse_args()
 
 server = subprocess.Popen(
@@ -89,6 +90,27 @@ def observe():
     return call("observe")[0]
 
 
+def camera_ready(timeout=45.0):
+    """Wait for the head camera's snapshot route, and say whether it ever answered.
+
+    mediad starts beside the body and the first frames take a moment to arrive; a `see` that runs
+    before that is a race, not a missing camera. Once the route answers, every picture assertion
+    below is strict.
+    """
+    import urllib.request
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(args.camera_url, timeout=2) as reply:
+                if reply.status == 200 and reply.headers.get("Content-Type") == "image/png":
+                    return True
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return False
+
+
 send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                     "clientInfo": {"name": "sim-e2e", "version": "1"}})
 send("notifications/initialized", None, notify=True)
@@ -112,17 +134,24 @@ check("odom frame still answers", call("where")[0].startswith("frame odom"), "")
 text, _, refused = call("head", head_yaw=0.3)
 check("head takes joint angles", not refused and "head_yaw +0.30" in text, text)
 
+camera = camera_ready()
+print(("ok  " if camera else "skip") + " head camera answers" + ("" if camera else " (no frames on this machine)"))
+
 text, pictures, refused = call("see", x=0.6, y=0.0, z=0.05)
 check("see aims before the shutter", "aimed at" in text, text)
-check("see returns a picture or says why not",
-      pictures > 0 or "camera" in text or "no camera" in text, text)
+if camera:
+    check("see returns a picture", pictures > 0, text)
+else:
+    check("see names why there is no picture", "camera" in text or "no camera" in text, text)
 
 text, _, refused = call("scan", steps=2, images=1)
 text, pictures, refused = call("wait", job=job_of(text), timeout_s=60)
 check("scan sweeps its headings", "swept 2 headings" in text, text)
 check("scan says where it started", "at robot t" in text, text)
-check("scan returns pictures or says why not",
-      pictures > 0 or "no pictures" in text, text)
+if camera:
+    check("scan returns its pictures", pictures > 0, text)
+else:
+    check("scan names why there are no pictures", "no pictures" in text, text)
 
 # ── motion ──────────────────────────────────────────────────────────────────
 text, _, refused = call("step", forward=0.2)

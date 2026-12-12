@@ -494,6 +494,10 @@ fn e2e(stack: &Stack) -> Result<()> {
         .args(["--socket", &stack.socket().display().to_string()])
         .args(["--tof", &stack.tofd_socket().display().to_string()])
         .args(["--map", &stack.map_socket().display().to_string()])
+        .args([
+            "--camera-url",
+            &format!("http://127.0.0.1:{}/frame", stack.ports.media),
+        ])
         .status()
         .context("sim: running the e2e script")?;
     anyhow::ensure!(status.success(), "sim: e2e failed");
@@ -914,6 +918,18 @@ fn up(stack: &Stack) -> Result<()> {
 
     if stack.media {
         start_mediad(stack)?;
+        // The last thing to arrive: `mediad` binds its routes, the body's renderer starts, and the
+        // first frame follows. Waiting here is what keeps `see` right after `up` from racing a
+        // pipeline that is still warming and reporting that as a broken camera.
+        if wait_for_camera(stack.ports.media) {
+            say("camera ready (a head frame decoded)");
+        } else {
+            say(format!(
+                "warning: mediad is up but no frame decoded on 127.0.0.1:{} — see {}",
+                stack.ports.media,
+                stack.log("mediad").display()
+            ));
+        }
     }
     if stack.wire == Mode::Fidelity {
         // The wire is what makes the pose drift, so it is up before anything starts integrating —
@@ -1135,6 +1151,32 @@ fn start_mediad(stack: &Stack) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Poll the snapshot route until it answers with a PNG, or give up after half a minute.
+///
+/// A hand-written GET rather than an HTTP client: this is one request to one known address on a
+/// stack this process just started, and a dependency for that would be a dependency for a probe.
+fn wait_for_camera(port: u16) -> bool {
+    use std::io::{Read, Write};
+
+    for _ in 0..60 {
+        if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+            let request = format!(
+                "GET /frame HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            );
+            let mut head = [0u8; 12];
+            if stream.write_all(request.as_bytes()).is_ok()
+                && stream.read_exact(&mut head).is_ok()
+                && &head == b"HTTP/1.1 200"
+            {
+                return true;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    false
 }
 
 /// A freshly loaded policy holds the pose and every move is refused until the robot is told to

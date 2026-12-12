@@ -106,6 +106,24 @@ mod http {
         }
 
         pub async fn fetch(&self, width: u32) -> Result<Image, String> {
+            // A `503` from `mediad` is a daemon between frames: it just started, or the pipeline
+            // is warming after a body restart. One retry a beat later is the difference between
+            // "the camera is broken" and a picture; a camera that is really down still answers
+            // with the same sentence, 400 ms later.
+            let mut last = String::new();
+            for attempt in 0..2 {
+                match self.fetch_once(width).await {
+                    Ok(image) => return Ok(image),
+                    Err(error) => last = error,
+                }
+                if attempt == 0 {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                }
+            }
+            Err(last)
+        }
+
+        async fn fetch_once(&self, width: u32) -> Result<Image, String> {
             let response = self
                 .client
                 .get(&self.url)

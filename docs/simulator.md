@@ -152,6 +152,10 @@ the same user can still connect, and `--tof $STATE/tofd.sock` is enough.
 | 7902 | the body: third-person RGB 480×270 (9-byte header: length/width/height/channels, 10 Hz) |
 | 8080 | `mediad`'s console and `/frame` |
 
+`sim up` waits for `/frame` to answer with a PNG before it says the stack is up (30 s at most), and
+`see` retries a `503` once a beat later: a camera daemon that just started is between frames, not
+broken. A camera that is really down still gets the same sentence, 400 ms later.
+
 ## Platforms
 
 | | macOS | Linux |

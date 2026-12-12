@@ -7,7 +7,7 @@ MicroDuck 的 RUA harness（robot-use agent）。模型做决定，harness 把�
 
 ```
 agent（LLM / MCP client / 面板）   0.2–1 Hz
-        │  19 tools
+        │  22 tools
 orchestration（catalog · dispatcher · skill loop · guard）   20 Hz
         │  duck IPC
 service（Duck · Eyes · Voice）
@@ -20,13 +20,16 @@ backend（robotd · mediad · tofd · MuJoCo · LLM / ASR / TTS）
 
 ## 三条路
 
+协议 crate 来自子模块：第一次构建前用 `git clone --recurse-submodules`，或跑一次
+`git submodule update --init`。
+
 | 想做什么 | 命令 | 需要 |
 |---|---|---|
 | 看它怎么工作 | `cargo xtask demo` | Rust |
-| 让鸭子走动、说话、看见 | `cargo xtask try` | `uv sync`（`sim/`）+ `cargo build -p robotd` |
+| 让鸭子走动、说话、看见 | `cargo xtask try` | `uv sync`（`sim/`） |
 | 让 Claude / 手机 / 别的 agent 开它 | `serve --mcp` / `serve --http` | 同上，或一台真鸭子 |
 
-`cargo xtask demo` 起假 `robotd`（真协议、真 framing、真 500 ms deadman），把 19 个 tool 走一遍，其中
+`cargo xtask demo` 起假 `robotd`（真协议、真 framing、真 500 ms deadman），把 22 个 tool 走一遍，其中
 包含一次被拒绝的调用。`cargo xtask try` 起 MuJoCo 的鸭子、`mediad`（头相机 + 第三人称视角）、
 网页面板；没有模型配置时用 `scripts/fake-llm.py` + `scripts/fake-speech.py`。
 
@@ -39,8 +42,8 @@ cargo xtask try --down
 
 | | |
 |---|---|
-| 19 个 tool：`observe where see scan step goto drive act wait cancel stop say speak settle play face posture mode autonomy` | L1 + 仿真 + 真鸭三层验证 |
-| guard 链：`fallen yielded taken not_homed low_battery blocked timeout` | 顺序即代码 |
+| 22 个 tool：`observe where see scan head step goto place drive act wait cancel stop say speak settle play face volume posture mode autonomy` | L1 + 仿真 + 真鸭三层验证 |
+| guard 链：`fallen yielded taken disabled not_homed low_battery blocked timeout` | 顺序即代码 |
 | MCP stdio / streamable HTTP，共用 `catalog.rs` | 端到端测试 |
 | 网页面板：两块画面、遥测、skill 按钮、语音、对话 | `serve --web` |
 | `think`：内置 agent loop | `agentd think "…"` |
@@ -69,7 +72,7 @@ just matrix     # 六种 feature 组合
 |---|---|
 | [`docs/architecture.md`](architecture.md) | 五层、术语、频率、build 与部署单元 |
 | [`docs/contracts.md`](contracts.md) | 速率、步态区间、guard 顺序、tool 面、构建 |
-| [`docs/tools.md`](tools.md) | 19 个 tool 与 guard 顺序 |
+| [`docs/tools.md`](tools.md) | 22 个 tool 与 guard 顺序 |
 | [`docs/panel.md`](panel.md) | 面板、两块画面、`multipart` 视频流 |
 | [`docs/voice.md`](voice.md) | ASR/TTS 端点与实测 |
 | [`docs/wake.md`](wake.md) | 唤醒词（示例「小鸭」）、模型、怎么测 |
@@ -94,8 +97,8 @@ crates/agentd-panel/assets  前端构建产物（单文件 html，构建时清�
 crates/agentd-panel/pages   手写页（OpenAPI 的 docs.html），构建不碰
 web/                        面板源码（React + TS + Vite）
 sim/                        MuJoCo body 源码 + pyproject.toml / uv.lock
-vendor/duck-ipc-proto       协议（从上游按 sha 导出，随仓库提交）
-vendor/microduck            submodule：上游 checkout，只在 `cargo xtask sync-proto` 时用
+vendor/microduck            submodule：协议 crate、官方 daemon，仿真在这里编译
+vendor/microduck_rl         submodule：MJCF、meshes、场景（CC-BY-NC-SA）与训练树
 scripts/                    两个 Python 假服务：fake-llm.py、fake-speech.py
 deploy/                     systemd unit、MCP 客户端配置
 docs/                       上面的表
@@ -119,4 +122,4 @@ docs/                       上面的表
 ## 许可
 
 Apache-2.0（`LICENSE`）。vendored 的仿真源码同为 Apache-2.0；机器人描述文件是
-CC-BY-NC-SA-4.0，不在仓库内，用 `sim/config.toml` 的 `repo =` 指向本地 checkout。逐项见 [`NOTICE.md`](../../NOTICE.md)。
+CC-BY-NC-SA-4.0，放在它自己的仓库里，以子模块 `vendor/microduck_rl` 的形式钉住。逐项见 [`NOTICE.md`](../../NOTICE.md)。

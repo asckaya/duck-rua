@@ -14,7 +14,7 @@
 |---|---|
 | The layers, the vocabulary, the rate contracts | [`architecture.md`](architecture.md) |
 | Rates, gait windows, guard order, build constraints | [`contracts.md`](contracts.md) |
-| When to use each of the 19 tools, and how `stop` is attributed | [`tools.md`](tools.md) |
+| When to use each of the 22 tools, and how `stop` is attributed | [`tools.md`](tools.md) |
 | The panel, the two pictures, the `multipart` video stream | [`panel.md`](panel.md) |
 | Voice endpoints, a reference deployment, what was measured | [`voice.md`](voice.md) |
 | Say its name and it starts talking (wake words) | [`wake.md`](wake.md) |
@@ -24,7 +24,7 @@
 
 ## The code is the document
 
-- `crates/agentd-mcp/src/catalog.rs` — the source of truth for the 19 tools (name, description,
+- `crates/agentd-mcp/src/catalog.rs` — the source of truth for the 22 tools (name, description,
   JSON Schema)
 - `crates/agentd-panel/src/routes.rs` — every panel route and its timeout
 - `crates/agentd-core/src/guard.rs` — the guard order *is* the order of `check()`

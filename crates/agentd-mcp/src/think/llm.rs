@@ -10,7 +10,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The request body of a chat completion, borrowed.
 ///
-/// `json!` would rebuild the whole body — including a deep clone of the nineteen tool schemas —
+/// `json!` would rebuild the whole body — including a deep clone of the twenty-two tool schemas —
 /// on every round-trip, which `MAX_STEPS` makes up to eight per turn. Measured on the real
 /// catalog: 78 µs for the `json!` shape against 9 µs for this one.
 #[derive(serde::Serialize)]

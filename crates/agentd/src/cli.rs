@@ -28,6 +28,12 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "PATH")]
     pub tof: Option<PathBuf>,
 
+    /// `mapd` socket — the onboard map is its own daemon on its own socket.
+    ///
+    /// Defaults to `/run/mapd/map.sock`. A robot without `mapd` simply has no map frame.
+    #[arg(long, global = true, value_name = "PATH")]
+    pub map: Option<PathBuf>,
+
     /// Settings file. Defaults to `$XDG_CONFIG_HOME/agentd/agentd.toml`.
     #[arg(long, global = true, value_name = "FILE")]
     pub config: Option<PathBuf>,
@@ -53,7 +59,11 @@ pub enum Command {
     },
 
     /// Just the pose, and which frame it is in.
-    Where,
+    Where {
+        /// `odom` (default) or `map`. The map frame survives reboots, but needs `mapd`.
+        #[arg(long)]
+        frame: Option<String>,
+    },
 
     /// Move relative to where the duck is standing now: metres forward, metres left, radians to
     /// turn. This is the frame a person uses ("half a metre forward"), and it needs no map.
@@ -241,5 +251,12 @@ impl Cli {
         self.tof
             .clone()
             .unwrap_or_else(|| PathBuf::from(duck_ipc_proto::socket::TOF))
+    }
+
+    /// Where the map daemon is listening.
+    pub fn map_path(&self) -> PathBuf {
+        self.map
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(duck_ipc_proto::socket::MAP))
     }
 }

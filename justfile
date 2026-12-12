@@ -118,7 +118,3 @@ docs-check:
 
 # Everything, including the two checks that need node and uv.
 ci: fmt-check fmt-toml-check lint matrix test typos deny sim-check web-check docs-check
-
-# Move to a new upstream protocol commit and review the diff it makes.
-sync-proto:
-    cargo xtask sync-proto

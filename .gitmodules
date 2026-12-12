@@ -2,5 +2,12 @@
 	path = vendor/microduck
 	url = https://github.com/pollen-robotics/microduck
 	# The pin is the commit named in `vendor/duck-ipc-proto/HEAD_SHA`, and `scripts/sync-proto.sh`
-	# copies the contract out of it. `cargo build` does not need it: the vendored crate is
-	# committed. `git submodule update --init` is for moving the pin.
+	# copies the contract out of it. `cargo build` of this workspace never needs the checkout; the
+	# simulator does, and builds the daemons inside it, so its `target/` is expected dirt.
+	ignore = dirty
+[submodule "vendor/microduck_rl"]
+	path = vendor/microduck_rl
+	url = https://github.com/pollen-robotics/microduck_rl
+	# The robot model and training tree. Nothing is built inside it, but it is where the CC-BY-NC-SA
+	# meshes live: keeping it a submodule keeps that licence in its own repository.
+	ignore = dirty

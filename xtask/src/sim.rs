@@ -57,10 +57,18 @@ enum Command {
     Env,
     /// Every resolved setting.
     Config,
-    /// Tail a log: robotd (default), body, fidelity, tofd, mediad.
+    /// Tail a log: robotd (default), body, fidelity, tofd, mediad, mapd.
     Log {
         #[arg(default_value = "robotd")]
         name: String,
+    },
+    /// The whole surface against the live stack: `sim/e2e.py`.
+    E2e,
+    /// Run the official `robotctl` against this stack: `cargo xtask sim ctl robot policy`,
+    /// `ctl robot do sit_toggle`, `ctl monitor`.
+    Ctl {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// One value, for another command that needs the same answer.
     Get { key: String },
@@ -85,7 +93,6 @@ impl Mode {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
-    repo: String,
     rl: String,
     daemons: String,
     scenes: String,
@@ -131,7 +138,6 @@ struct Robot {
 struct Stack {
     root: PathBuf,
     file: PathBuf,
-    checkout: PathBuf,
     rl: PathBuf,
     daemons: PathBuf,
     scenes: PathBuf,
@@ -168,11 +174,10 @@ impl Stack {
             .with_context(|| format!("sim: {}", file.display()))?;
 
         let sim = root.join("sim");
-        let checkout = resolve(root, &config.repo);
-        // `rl` and `daemons` are relative to the checkout: they are parts of it, not of this
-        // repository, which holds only code.
-        let rl = under(&checkout, &config.rl);
-        let daemons = under(&checkout, &config.daemons);
+        // Two submodules, two roots: the daemons are one official repository, the robot model and
+        // the training tree are the other.
+        let daemons = resolve(root, &config.daemons);
+        let rl = resolve(root, &config.rl);
         let scenes = match config.scenes.trim() {
             "" => rl.join(SCENES_SUFFIX),
             path => resolve(root, path),
@@ -198,7 +203,6 @@ impl Stack {
         Ok(Stack {
             root: root.to_path_buf(),
             file,
-            checkout,
             rl,
             daemons,
             scenes,
@@ -231,6 +235,10 @@ impl Stack {
 
     fn tofd_socket(&self) -> PathBuf {
         self.state.join("tofd.sock")
+    }
+
+    fn map_socket(&self) -> PathBuf {
+        self.state.join("map.sock")
     }
 
     fn media_socket(&self) -> PathBuf {
@@ -313,15 +321,6 @@ fn tilde(path: &str) -> String {
     }
 }
 
-fn under(base: &Path, path: &str) -> PathBuf {
-    let path = PathBuf::from(tilde(path));
-    if path.is_absolute() {
-        path
-    } else {
-        base.join(path)
-    }
-}
-
 /// A relative path is read from the repository root, not from wherever the shell is.
 fn resolve(root: &Path, path: &str) -> PathBuf {
     let path = PathBuf::from(tilde(path));
@@ -357,12 +356,15 @@ pub fn run(root: &Path, sim: Sim) -> Result<()> {
         Command::Env => {
             println!("SOCK={}", stack.socket().display());
             println!("TOF={}", stack.tofd_socket().display());
+            println!("MAP={}", stack.map_socket().display());
             Ok(())
         }
         Command::Config => {
             config(&stack);
             Ok(())
         }
+        Command::E2e => e2e(&stack),
+        Command::Ctl { args } => ctl(&stack, &args),
         Command::Log { name } => process::tail(&stack.log(&name), 40),
         Command::Get { key } => get(&stack, &key),
     }
@@ -373,6 +375,7 @@ fn say(message: impl std::fmt::Display) {
 }
 
 fn setup(stack: &Stack) -> Result<()> {
+    ensure_submodules(stack)?;
     let venv = stack.sim().join(".venv/bin/python");
     if !venv.is_file() && stack.python != venv {
         say(format!("creating {}", venv.display()));
@@ -387,13 +390,18 @@ fn setup(stack: &Stack) -> Result<()> {
     }
     anyhow::ensure!(
         stack.daemons.is_dir(),
-        "sim: no daemon checkout at {} (repo = … in {})",
+        "sim: no daemon checkout at {} (daemons = … in {})",
         stack.daemons.display(),
         stack.file.display()
     );
 
-    say("building robotd (and mediad, for the camera, and tofd for the head)");
+    say("building robotd (and mediad, for the camera, tofd for the head, mapd for the map)");
     build(&stack.daemons, &["build", "-p", "robotd"])?;
+    if let Err(error) = build(&stack.daemons, &["build", "-p", "mapd"]) {
+        say(format!(
+            "mapd did not build — the map frame will be unavailable: {error:#}"
+        ));
+    }
     // The head's depth sensor is its own daemon (`tofd`, package `tof`) with its own socket.
     if build(&stack.daemons, &["build", "-p", "tof"]).is_err() {
         say("tofd did not build — the panel's depth grid will be empty");
@@ -412,7 +420,134 @@ fn setup(stack: &Stack) -> Result<()> {
             });
         }
     }
+    if let Err(error) = build(&stack.daemons, &["build", "-p", "robotctl"]) {
+        say(format!(
+            "robotctl did not build — `sim ctl` will be unavailable: {error:#}"
+        ));
+    }
     say("done. next: cargo xtask sim up");
+    Ok(())
+}
+
+/// `mapd` is its own daemon on its own socket, like `tofd`: it reads the state stream and the
+/// depth frames and answers `map.*`. `[map] enabled = true` in the generated params makes it map
+/// from the start instead of waiting for autonomy.
+fn start_mapd(stack: &Stack) -> Result<()> {
+    let mapd = stack.daemon_binary("mapd");
+    anyhow::ensure!(
+        mapd.is_file(),
+        "sim: no mapd at {} — run: cargo xtask sim setup",
+        mapd.display()
+    );
+    say(format!("starting mapd on {}", stack.map_socket().display()));
+    Daemon {
+        program: &mapd,
+        args: vec![
+            "--config".into(),
+            stack.state.join("robotd.toml").display().to_string(),
+            "--socket".into(),
+            stack.map_socket().display().to_string(),
+            "--robot-socket".into(),
+            stack.socket().display().to_string(),
+            "--tof-socket".into(),
+            stack.tofd_socket().display().to_string(),
+            "--map".into(),
+            stack.state.join("map.bin").display().to_string(),
+        ],
+        env: Vec::new(),
+        cwd: None,
+        log: stack.log("mapd"),
+        pid: stack.pidfile("mapd"),
+    }
+    .start()?;
+    Ok(())
+}
+
+/// The whole tool surface, against the stack that is already up: rest, wake, the seat, the map
+/// frame, the head, a twist prefix, a place, and a reboot.
+fn e2e(stack: &Stack) -> Result<()> {
+    anyhow::ensure!(
+        process::is_socket(&stack.socket()),
+        "sim: nothing is listening at {} — `cargo xtask sim up` first",
+        stack.socket().display()
+    );
+    // A map that remembers an earlier run's seat test starts lost, and a lost map answers
+    // nothing: the e2e run begins from a fresh one so the map checks test the map, not the
+    // history.
+    process::stop_one(&stack.state, "mapd", &["mapd"]);
+    let _ = std::fs::remove_file(stack.state.join("map.bin"));
+    start_mapd(stack)?;
+    anyhow::ensure!(
+        process::wait_for_socket(&stack.map_socket()),
+        "sim: mapd did not come back"
+    );
+    let status = Process::new("cargo")
+        .args(["build", "-p", "agentd", "--features", "mcp"])
+        .current_dir(&stack.root)
+        .status()
+        .context("sim: building agentd for the e2e run")?;
+    anyhow::ensure!(status.success(), "sim: agentd did not build");
+    let agentd = stack.root.join("target/debug/agentd");
+    let status = Process::new("python3")
+        .arg(stack.sim().join("e2e.py"))
+        .args(["--agentd", &agentd.display().to_string()])
+        .args(["--socket", &stack.socket().display().to_string()])
+        .args(["--tof", &stack.tofd_socket().display().to_string()])
+        .args(["--map", &stack.map_socket().display().to_string()])
+        .status()
+        .context("sim: running the e2e script")?;
+    anyhow::ensure!(status.success(), "sim: e2e failed");
+    Ok(())
+}
+
+/// The official client, pointed at this stack. It speaks the same IPC the tools do, so it is the
+/// shortest way to the operations the tool surface keeps out: `policy`, `autonomous`, `monitor`.
+fn ctl(stack: &Stack, args: &[String]) -> Result<()> {
+    let robotctl = stack.daemon_binary("robotctl");
+    anyhow::ensure!(
+        robotctl.is_file(),
+        "sim: no robotctl — run: cargo xtask sim setup"
+    );
+    let socket = stack.socket().display().to_string();
+    let tof = stack.tofd_socket().display().to_string();
+    let status = Process::new(&robotctl)
+        .args(["--robot-socket", &socket])
+        .args(["--tof-socket", &tof])
+        .args(args)
+        .status()
+        .context("sim: running robotctl")?;
+    anyhow::ensure!(status.success(), "sim: robotctl exited with {status}");
+    Ok(())
+}
+
+/// The two official repositories a stack is made of, as the submodules that pin them: the daemons
+/// (`robotd`, `tofd`, `mediad`, `mapd`) and the robot model beside the training tree (MJCF, meshes,
+/// scenes). `git submodule update --init` is the only way in, so the pin is a commit in this
+/// repository's history rather than a URL in a config file.
+fn ensure_submodules(stack: &Stack) -> Result<()> {
+    let paths = [
+        stack.daemons.display().to_string(),
+        stack.rl.display().to_string(),
+    ];
+    if paths
+        .iter()
+        .all(|path| Path::new(path).join(".git").exists())
+    {
+        return Ok(());
+    }
+    say("checking out the official submodules (vendor/microduck, vendor/microduck_rl)");
+    let status = Process::new("git")
+        .current_dir(&stack.root)
+        .args(["submodule", "update", "--init", "--recursive"])
+        .status()
+        .context("sim: git is not installed")?;
+    anyhow::ensure!(status.success(), "sim: git submodule update failed");
+    for path in &paths {
+        anyhow::ensure!(
+            Path::new(path).join(".git").exists(),
+            "sim: {path} is still empty after `git submodule update --init`"
+        );
+    }
     Ok(())
 }
 
@@ -431,6 +566,7 @@ fn status(stack: &Stack) -> Result<()> {
     println!("socket   {}", presence(&stack.socket()));
     println!("wire     {}", presence(&stack.fidelity_socket()));
     println!("tof      {}", presence(&stack.tofd_socket()));
+    println!("map      {}", presence(&stack.map_socket()));
     println!(
         "body     {}",
         port_state(stack.ports.body, "listening on", "silent")
@@ -474,7 +610,7 @@ fn port_state(port: u16, open: &str, closed: &str) -> String {
 
 fn config(stack: &Stack) {
     println!("file     {}", stack.file.display());
-    println!("repo     {}", stack.checkout.display());
+    println!("daemons  {}", stack.daemons.display());
     println!("rl       {}", stack.rl.display());
     println!("daemons  {}", stack.daemons.display());
     println!("scenes   {}", stack.scenes.display());
@@ -592,6 +728,10 @@ impl Stack {
              [emotions]\n\
              dir = \"{emotions}\"\n\
              \n\
+             [map]\n\
+             enabled = true\n\
+             path = \"{map}\"\n\
+             \n\
              [media]\n\
              # 640x360 at 30 matches the body's camera, which renders 640x360.\n\
              quality = \"{quality}\"\n\
@@ -607,6 +747,7 @@ impl Stack {
             emotions = self.daemons.join("robotd/emotions").display(),
             quality = self.robot.media_quality,
             source = self.robot.media_source,
+            map = self.state.join("map.bin").display(),
         )
     }
 
@@ -675,7 +816,7 @@ fn up(stack: &Stack) -> Result<()> {
     );
     anyhow::ensure!(
         stack.daemons.is_dir(),
-        "sim: no daemon checkout at {} (repo = … in {})",
+        "sim: no daemon checkout at {} (daemons = … in {})",
         stack.daemons.display(),
         stack.file.display()
     );
@@ -768,6 +909,8 @@ fn up(stack: &Stack) -> Result<()> {
             tofd.display()
         ));
     }
+
+    start_mapd(stack)?;
 
     if stack.media {
         start_mediad(stack)?;

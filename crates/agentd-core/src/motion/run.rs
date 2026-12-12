@@ -205,6 +205,52 @@ pub async fn step(
 /// Drive at a fixed twist for a fixed time. The only skill that takes raw velocity, and it
 /// still has an end: "go forward forever" is not an instruction a robot should accept.
 pub async fn move_for(duck: &Duck, cmd: MoveParams, duration: Duration, lease: &Lease) -> Report {
+    let asked = (cmd.vx.hypot(cmd.vy) * duration.as_secs_f64()).abs();
+    drive_loop(duck, duration, asked, |_| cmd, lease).await
+}
+
+/// A bounded prefix of twists, one after another, without stopping between them: the shape a
+/// learned policy predicts and a 20 Hz loop replays. The last segment ends the action like any
+/// other drive.
+pub async fn drive_schedule(
+    duck: &Duck,
+    segments: &[(MoveParams, Duration)],
+    lease: &Lease,
+) -> Report {
+    let mut ends = Vec::with_capacity(segments.len());
+    let mut elapsed = Duration::ZERO;
+    let mut asked = 0.0;
+    for (cmd, duration) in segments {
+        elapsed += *duration;
+        asked += (cmd.vx.hypot(cmd.vy) * duration.as_secs_f64()).abs();
+        ends.push((elapsed, *cmd));
+    }
+    let total = elapsed;
+    drive_loop(
+        duck,
+        total,
+        asked,
+        move |now| {
+            ends.iter()
+                .find(|(end, _)| now < *end)
+                .map(|(_, cmd)| *cmd)
+                .unwrap_or(MoveParams::default())
+        },
+        lease,
+    )
+    .await
+}
+
+async fn drive_loop<F>(
+    duck: &Duck,
+    duration: Duration,
+    asked: f64,
+    cmd_at: F,
+    lease: &Lease,
+) -> Report
+where
+    F: Fn(Duration) -> MoveParams,
+{
     let mut track = Track::new();
     let stale = duck.guard().telemetry_stale;
     let grace = duck.guard().homing_grace;
@@ -236,6 +282,7 @@ pub async fn move_for(duck: &Duck, cmd: MoveParams, duration: Duration, lease: &
             return track.finish(Stop::NoTelemetry, 0.0, 0.0, confirmed);
         }
 
+        let cmd = cmd_at(track.started.elapsed());
         if let Some(reason) = duck.guard().check(&duck.facts_for(&state, None), cmd) {
             // Same grace as `run`: a duck that is standing up — or that a fresh connection has
             // not been told about yet — gets the seconds back, so a short drive does not
@@ -276,7 +323,6 @@ pub async fn move_for(duck: &Duck, cmd: MoveParams, duration: Duration, lease: &
     // Holding a twist is not the same as the duck moving: below the gait floor the legs stand
     // there for the whole drive, and the warm-up above deliberately keeps quiet about that for
     // the first second. At the end there is no reason to keep quiet.
-    let asked = (cmd.vx.hypot(cmd.vy) * duration.as_secs_f64()).abs();
     if asked > 0.05 && track.travelled < 0.3 * asked {
         return track.finish(Stop::Stalled, 0.0, 0.0, confirmed);
     }

@@ -106,5 +106,5 @@ resets at every boot and long distances drift, on the order of 0.3% per metre (i
 | a named place (a remembered odom pose) | walking it once | this boot |
 | the `mapd` map frame | upstream `mapd` + `[map] enabled` | across boots |
 
-Community Armbian has no `/run/mapd/map.sock`; the official Yocto images carry `mapd` from v1.4.2,
-and only build a map while autonomous mode is on.
+`where --frame map` and the `observe` map line read `map.status` every two seconds, and say so when
+there is no map daemon to answer instead of inventing a pose.

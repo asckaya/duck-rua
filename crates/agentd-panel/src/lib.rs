@@ -1,6 +1,6 @@
 //! The panel: a page, a picture, and a box to type into.
 //!
-//! This is the same 19 tools again, reached by a person instead of a model. That is the whole
+//! This is the same 22 tools again, reached by a person instead of a model. That is the whole
 //! design — the page is not a simulator with controls bolted on, it is a client of the robot,
 //! and it works unchanged against the fake daemon, against MuJoCo, and against the duck on the
 //! floor. Point `--socket` somewhere else and the same page drives something else.

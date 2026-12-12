@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::guard::Stop;
 
-pub use self::run::{goto, move_for, run, step};
+pub use self::run::{drive_schedule, goto, move_for, run, step};
 
 /// The skills loop period. 50 ms against a 500 ms deadman is a ten-times margin; going faster
 /// buys nothing the policy can use and costs a process wake per tick.

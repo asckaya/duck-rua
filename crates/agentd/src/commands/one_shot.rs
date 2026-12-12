@@ -14,9 +14,10 @@ use crate::{PAYLOAD_PATIENCE, connect, wait_for_first_frame};
 pub(crate) async fn observe(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     json: bool,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     let observation = wait_for_first_frame(&duck).await?;
 
     if json {
@@ -32,6 +33,12 @@ pub(crate) async fn observe(
                     .await
             );
         }
+        if let Some(map) = duck.map() {
+            print!(
+                "{}",
+                map.summary(std::time::Duration::from_millis(400)).await
+            );
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -40,12 +47,13 @@ pub(crate) async fn observe(
 pub(crate) async fn goto(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     x: f64,
     y: f64,
     yaw: Option<f64>,
     timeout: f64,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     // Before the first tick: a fresh process is a fresh connection, so `robot.policies` has not
     // answered yet and the gate would refuse for a reason the operator cannot see.
     wait_for_first_frame(&duck).await?;
@@ -67,12 +75,13 @@ pub(crate) async fn goto(
 pub(crate) async fn step(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     forward: f64,
     left: f64,
     turn: f64,
     timeout: f64,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     wait_for_first_frame(&duck).await?;
     let wheels = agentd_core::Resource::new();
     let lease = wheels.claim().await;
@@ -90,12 +99,13 @@ pub(crate) async fn step(
 pub(crate) async fn walk(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     vx: f64,
     vy: f64,
     vyaw: f64,
     seconds: f64,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     // Same ceiling the tool applies: the console is not a way to ask for 2 m/s.
     let (cmd, capped) = agentd_core::motion::cap(MoveParams { vx, vy, vyaw });
     if capped {
@@ -127,20 +137,50 @@ pub(crate) async fn walk(
 pub(crate) async fn where_is(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
+    frame: Option<&str>,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
-    let observation = wait_for_first_frame(&duck).await?;
-    println!("{}", observation.where_line());
-    Ok(ExitCode::SUCCESS)
+    let duck = connect(socket, tof, map).await?;
+    match frame {
+        Some("map") => match duck.map() {
+            None => {
+                println!("this robot has no mapd: only `odom`");
+                Ok(ExitCode::from(2))
+            }
+            Some(map) => match map.position(std::time::Duration::from_millis(800)).await {
+                Ok(pose) => {
+                    println!(
+                        "frame map  x={:+.3} y={:+.3} yaw={:+.2} rad",
+                        pose.x, pose.y, pose.yaw
+                    );
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(why) => {
+                    println!("{why}");
+                    Ok(ExitCode::from(2))
+                }
+            },
+        },
+        Some(other) if other != "odom" => {
+            println!("no frame `{other}`. The two are: odom, map");
+            Ok(ExitCode::from(2))
+        }
+        _ => {
+            let observation = wait_for_first_frame(&duck).await?;
+            println!("{}", observation.where_line());
+            Ok(ExitCode::SUCCESS)
+        }
+    }
 }
 
 /// Run a one-shot skill, by the name the daemon publishes.
 pub(crate) async fn act(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     skill: &str,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     wait_for_first_frame(&duck).await?;
 
     let skills = duck.skills_settled(PAYLOAD_PATIENCE).await;
@@ -151,7 +191,16 @@ pub(crate) async fn act(
         return Ok(ExitCode::from(2));
     }
 
-    duck.do_skill(skill).await.context("robot.do")?;
+    let result = duck.do_skill(skill, None).await.context("robot.do")?;
+    if !result.accepted {
+        println!(
+            "`{skill}` was refused: {}",
+            result
+                .reason
+                .unwrap_or_else(|| "it did not say why".to_owned())
+        );
+        return Ok(ExitCode::from(2));
+    }
     println!("ran `{skill}`");
     Ok(ExitCode::SUCCESS)
 }
@@ -160,8 +209,9 @@ pub(crate) async fn act(
 pub(crate) async fn stop(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     duck.stop().context("robot.stop")?;
     Ok(ExitCode::SUCCESS)
 }

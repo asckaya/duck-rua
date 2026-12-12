@@ -24,15 +24,21 @@ when the tests are green.
 - A moving tool must have an end state, a `stop` reason, and a `hint`.
 - Changing the guard order also changes the tests in `crates/agentd-core/src/guard.rs` and
   `docs/contracts.md`.
-- `vendor/duck-ipc-proto` is never edited by hand; a protocol update goes through
-  `cargo xtask sync-proto`, and the diff gets read.
+- The protocol crate is `vendor/microduck/duck-ipc-proto`, built straight out of the submodule; a
+  protocol update is a submodule pointer bump, and its diff gets read.
 - Comments describe the mechanism and the constraint, not the history of the change.
+
+## Submodules
+
+The two official repositories are submodules: `vendor/microduck` (the protocol crate and the
+daemons; the simulator builds them) and `vendor/microduck_rl` (MJCF, meshes, scenes;
+CC-BY-NC-SA, never copied here). `git submodule update --init` once; the pins are commits in this
+repository's history, so moving one is a reviewable change.
 
 ## Commands
 
 - A repository command is a subcommand of one binary: `cargo xtask <name>`, listed in
-  `xtask/src/main.rs` (`sim`, `demo`, `try`, `wake-test`, `service`, `deploy`, `sync-proto`,
-  `docs`). A `just` recipe is one line and calls one of them.
+  `xtask/src/main.rs` (`sim`, `demo`, `try`, `wake-test`, `service`, `deploy`, `docs`). A `just` recipe is one line and calls one of them.
 - `scripts/` is not a home for shell. It holds the two Python servers that stand in for the
   models when no key is configured; a shell script that grows an `if` belongs in `xtask/`, where
   it compiles, has tests, and uses the same argument parsing as everything else.

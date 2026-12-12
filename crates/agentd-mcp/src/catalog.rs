@@ -1,4 +1,4 @@
-//! The nineteen tools, as data.
+//! The twenty-two tools, as data.
 //!
 //! One table, three readers: the MCP server publishes it as `tools/list`, the built-in LLM
 //! loop sends it as the `tools` array of a chat completion, and the panel renders it as
@@ -30,15 +30,18 @@ const OBSERVE: &str = "Look at the robot and get one line of truth, without movi
      this particular duck actually has. `gate: clear` means an action will be attempted; any \
      other value names the reason it would be refused, with a hint for what to do instead.";
 
-const WHERE: &str = "Position only, one line, cheap enough to call in a loop. Coordinates are in the odometry \
-     frame: metres, origin where the duck woke up, x along its heading at power-on, y to its \
-     left, yaw in radians with positive turning left. This frame drifts and is not magnetic — \
-     it is consistent within a session, not across a power cycle.";
+const WHERE: &str = "Position only, one line, cheap enough to call in a loop. `frame: odom` (default) is \
+     metres from where the duck woke up, x along its heading at power-on, y to its left, yaw in \
+     radians with positive turning left; it drifts and is lost at every power cycle. `frame: map` \
+     is the mapd frame, which survives reboots but only exists on a robot running mapd, and \
+     fails with a sentence when the duck is lost in its map.";
 
-const SEE: &str = "A photograph from the duck's head camera, plus how far the ground in front of it is and \
-     where it thinks it is. This is for *recognition*: what is that, is there a ball, is that \
+const SEE: &str = "A photograph from the duck's head camera, plus how far the ground in front of it is, \
+     where it thinks it is, and the robot time the frame was taken at. This is for *recognition*: what is that, is there a ball, is that \
      the person I want. It is not a sensor for steering — for that use `where` and the distance \
-     to contact that this tool reports. If the duck has no camera you get a sentence saying so \
+     to contact that this tool reports. Give `x`, `y`, `z` (trunk frame, metres) to turn the head \
+     onto a point before the shutter; that is how you look at something on the floor in front of \
+     you instead of at the horizon. If the duck has no camera you get a sentence saying so \
      rather than a fabricated picture.";
 
 const SCAN: &str = "Turn in place through a few headings and return a picture at each, so you can survey a \
@@ -49,31 +52,45 @@ const SCAN: &str = "Turn in place through a few headings and return a picture at
      many you were sent. Returns a job id: the sweep takes as long as its turns take, and `wait` \
      brings back the headings and the pictures.";
 
+const HEAD: &str = "The head's four joints, in radians: `neck_pitch`, `head_pitch`, `head_yaw`, \
+     `head_roll`. This is the joint values themselves, where `see` with `x/y/z` asks for a gaze \
+     point and lets the daemon solve it — use `head` for a sweep, a shake, or holding a pose, and \
+     `see` when there is something to look at. Omitted joints keep their current angle, so one \
+     field moves one joint; `alpha` overrides the glide rate for a fast movement.";
+
 const STEP: &str = "Move relative to where the duck is standing right now: metres forward, metres left, \
      radians to turn (positive is left, done before the walk). Use this for what a person says \
      — \"half a metre forward\", \"back up a little\", \"turn left and come here\" — because it needs \
      no coordinate frame, no map and no agreement about which way x points. Returns a job id: the \
      motion runs while you can keep talking, and `wait` collects the sentence with the numbers.";
 
-const GOTO: &str = "Drive to a point in odometry coordinates and stop there: origin where the duck \
-     woke up, x forward along its heading at power-on, y to its left. That origin is not a room \
-     — it is lost at every power cycle and it drifts — so only use `goto` for a destination you \
-     got from `where` or from your own arithmetic this session, and prefer `step` for anything \
-     a person said. Starts the walk and answers with a job id; `wait` on that id tells you \
+const GOTO: &str = "Drive to a point and stop there, in `frame` `odom` (default) or `map`. The odom origin \
+     is where the duck woke up: x forward along its heading at power-on, y to its left; it is \
+     lost at every power cycle and it drifts, so only use it for a destination you got from \
+     `where` or your own arithmetic this session, and prefer `step` for anything a person said. \
+     A `map` point survives reboots but needs `mapd`, and is where `place` keeps its names. Starts the walk and answers with a job id; `wait` on that id tells you \
      whether it arrived, gave up, or was stopped, and how far off the duck ended up. Prefer this over `drive` for anything with a destination: it closes \
      the loop, so you do not have to estimate how long a walk will take. Expect `err_m` around \
      0.05 on a good run. A result other than `reached` explains itself — read that sentence.";
 
 const DRIVE: &str = "Hold a velocity for a fixed number of seconds. `vx` forward, `vy` left, `vyaw` turn-left, \
      in metres and radians per second. For nudging, backing out of a corner, or turning on the \
-     spot — not for going to a place, which is `goto`. Unlike a raw velocity stream this always \
-     stops, so it cannot be left running by a dropped connection. Returns a job id; `wait` on it \
-     for the report.";
+     spot — not for going to a place, which is `goto`. `chunks` replays a bounded prefix of \
+     `[vx, vy, vyaw, seconds]` segments back to back instead, which is how a learned policy's \
+     action chunk runs. Unlike a raw velocity stream this always stops, so it cannot be left \
+     running by a dropped connection. Returns a job id; `wait` on it for the report.";
+
+const PLACE: &str = "Named places: remember where the duck is, list what it knows, forget one, or \
+     go to one. A place saved in the `map` frame survives a reboot; one saved in `odom` lasts this \
+     session. `goto` on a place is a normal `goto` — it returns a job, and `wait` collects it.";
 
 const ACT: &str = "Perform one of the duck's named skills and wait for it to finish: a kick, a spin, a \
      roulade, a stand-up. The names are the duck's own and differ between robots — read them \
      from `observe` first, because a name that does not exist is refused. One skill at a time; \
-     these are scripted motions that take over the body while they run.";
+     these are scripted motions that take over the body while they run. A skill that wants a \
+     target takes one in `command`: three numbers whose meaning belongs to the policy (the \
+     grasp reads the object's place on the floor, `[x, y, 0]` metres from the trunk). It is \
+     refused for a skill with no range, and outside that skill's range.";
 
 const WAIT: &str = "Collect the result of a motion. Give it the job id a move returned, or omit the id to \
      collect whichever job finishes next. Blocks for at most its own timeout, which can be shorter \
@@ -97,23 +114,30 @@ const SPEAK: &str = "Say a sentence out loud, through the duck's own speaker. Us
      to be heard by whoever is in the room — not for reporting what you did, which the transcript \
      already does. One or two sentences; the person is standing next to a small robot.";
 
-const SETTLE: &str = "Change what the body is doing when it is not walking. `rest` sits the duck down, eases it \
-     into its rest pose, cuts the motor power and reboots the servos: it ends lying down and stays \
-     there. `wake` powers the joints and ramps back to the home pose — the way back from `rest`, \
-     and from a fall. `limp` cuts power where it stands, so it collapses. None of the three move \
-     the duck anywhere. Use `rest` to end a session and `wake` before the first walk.";
+const SETTLE: &str = "Change what the body is doing when it is not walking. `wake` is the way back from \
+     `rest` and from a fall: it powers the joints, starts the walking policy and, if the duck is \
+     seated, ends the seat. It does not move anywhere. `rest` sits the duck down, eases it into \
+     its rest pose, cuts the motor power and reboots the servos: it ends lying down and stays \
+     there. `limp` cuts power where it stands, so it collapses. `reboot` restarts every servo \
+     without posing, and ends with torque off — `wake` afterwards.";
 
-const PLAY: &str = "Switch one of the duck's own games on or off, or stop it. `soccer` hands the body to the \
-     duck's ball code: it looks for the ball, walks to it and kicks it, on its own. `theremin` \
-     turns its depth sensor into an instrument: a hand in front of the beak is the pitch, and the \
-     beak opens with it. `chorale` starts listening for other ducks to sing with, which most \
-     robots refuse unless they were set up for it. A game moves the robot without being asked \
-     again, so `stop` takes it back.";
+const PLAY: &str = "Switch one of the duck's own games on or off. `soccer` hands the body to the duck's ball \
+     code: it looks for the ball, walks to it and kicks it, on its own. `theremin` turns its \
+     depth sensor into an instrument: a hand in front of the beak is the pitch, and the beak \
+     opens with it. `chorale` starts listening — and singing — with other ducks; `piece` names \
+     the tune (by name or id, from this duck's own list) and omitting it lets the duck choose. \
+     `laser` follows a dot on the floor. A game moves the robot without being asked again, so \
+     `off` (or `stop`) takes it back.";
 
-const FACE: &str = "Set the duck's expression: how far the beak is open, 0 shut to 1 wide, and whether the lamp \
-     on its head is lit. Both are continuous settings rather than motions, so nothing waits and \
-     nothing moves but the two parts named. A greeting, a surprise, a nod — those are `act` \
-     skills; this is the pair you can hold.";
+const FACE: &str = "Set the duck's expression: how far the beak is open, 0 shut to 1 wide, and the lamp \
+     on its head — on or off, its colour and its brightness. These are continuous settings \
+     rather than motions, so nothing waits and nothing moves but the parts named. A colour or \
+     brightness turns the lamp on unless `light: false` says otherwise. A greeting, a surprise, \
+     a nod — those are `act` skills; this is what you can hold.";
+
+const VOLUME: &str = "The speaker level, in percent. Omitted `level` reads it; a number sets it. \
+     `0` mutes. A board with no mixer stores the level but cannot apply it, and the answer says \
+     so instead of pretending.";
 
 const POSTURE: &str = "Lean, crouch or sway from standing: metres of squat (`z`, negative lowers) and radians \
      of tilt (`roll`, `pitch`). It is a held offset, not a motion — it stays until it is changed or \
@@ -135,8 +159,9 @@ const AUTONOMY: &str = "Hand the body to the duck's own program (`on: true`) or 
      a duck that should wander on its own, and take it back before asking for anything precise.";
 
 use crate::tools::{
-    ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, ModeArgs, PlayArgs,
-    PostureArgs, SayArgs, ScanArgs, SettleArgs, SpeakArgs, StepArgs, WaitArgs,
+    ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, HeadArgs, ModeArgs,
+    PlaceArgs, PlayArgs, PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SpeakArgs, StepArgs,
+    VolumeArgs, WaitArgs, WhereArgs,
 };
 
 /// In the order a model should meet them: look, then think about a place, then move.
@@ -149,17 +174,22 @@ pub const CATALOG: &[ToolDef] = &[
     ToolDef {
         name: "where",
         description: WHERE,
-        schema: || no_args(),
+        schema: || schema_of::<WhereArgs>(),
     },
     ToolDef {
         name: "see",
         description: SEE,
-        schema: || no_args(),
+        schema: || schema_of::<SeeArgs>(),
     },
     ToolDef {
         name: "scan",
         description: SCAN,
         schema: || schema_of::<ScanArgs>(),
+    },
+    ToolDef {
+        name: "head",
+        description: HEAD,
+        schema: || schema_of::<HeadArgs>(),
     },
     ToolDef {
         name: "step",
@@ -175,6 +205,11 @@ pub const CATALOG: &[ToolDef] = &[
         name: "drive",
         description: DRIVE,
         schema: || schema_of::<DriveArgs>(),
+    },
+    ToolDef {
+        name: "place",
+        description: PLACE,
+        schema: || schema_of::<PlaceArgs>(),
     },
     ToolDef {
         name: "act",
@@ -222,6 +257,11 @@ pub const CATALOG: &[ToolDef] = &[
         schema: || schema_of::<FaceArgs>(),
     },
     ToolDef {
+        name: "volume",
+        description: VOLUME,
+        schema: || schema_of::<VolumeArgs>(),
+    },
+    ToolDef {
         name: "posture",
         description: POSTURE,
         schema: || schema_of::<PostureArgs>(),
@@ -250,7 +290,7 @@ pub fn names() -> Vec<&'static str> {
 
 /// The `tools` array of a chat completion, in the OpenAI shape.
 ///
-/// Built once. The nineteen schemas are a constant of this binary — nothing a duck reports
+/// Built once. The twenty-two schemas are a constant of this binary — nothing a duck reports
 /// changes them — and `Llm::chat` asks for the list on every round-trip, up to eight times in
 /// one turn. Measured: building it costs 55 µs, and `json!`-ing it into a request body clones
 /// another 18 µs of tree. So the model pays for it once per process, not once per hop.

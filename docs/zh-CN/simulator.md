@@ -6,13 +6,18 @@
 鸭子身体：真物理、真 policy。
 
 ```sh
-cargo xtask sim setup      # 一次：sim/.venv（uv sync）+ 编译 robotd / mediad
-cargo xtask sim up         # body + robotd --sim（+ 相机 / 视角）
+git submodule update --init  # 一次：两个官方仓库，按 pin 检出
+cargo xtask sim setup        # 一次：sim/.venv（uv sync）、编译各 daemon
+cargo xtask sim up           # body + robotd --sim + tofd + mapd（+ 相机 / 窗口）
 cargo xtask sim status
+cargo xtask sim e2e          # 对着已启动的栈跑完整 tool 面
+cargo xtask sim ctl robot do sit_toggle   # 官方 robotctl，指向这个栈
 cargo xtask sim down
 
-./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock observe
-./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock walk --vx 0.15 --seconds 4
+./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock \
+    --tof ~/.cache/agentd-sim/tofd.sock observe
+./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock \
+    --tof ~/.cache/agentd-sim/tofd.sock walk --vx 0.15 --seconds 4
 ```
 
 `walk` 报的是位移测量值，不是命令值。
@@ -23,8 +28,8 @@ cargo xtask sim down
 一份文件就能看出一个 stack 由什么组成。
 
 ```toml
-repo = "~/microduck"
-rl = "training/microduck_rl"
+daemons = "vendor/microduck"
+rl = "vendor/microduck_rl"
 state = "~/.cache/agentd-sim"
 mode = "sim"                # 或 "fidelity"
 scene = "cluttered"         # sim/scenes/<名字>.xml；"empty" 是上游空地板
@@ -91,8 +96,8 @@ python3 -m unittest discover -s sim -p 'test_*.py'   # 代理自身的 8 个测�
 默认加载 `sim/scenes/cluttered.xml`：在上游 `scene.xml` 之上加一个篮球（可推动）、一张矮桌、
 一个木箱和一个交通锥。
 
-`scene = "empty"` 回到上游的空场景；网格是 CC-BY-NC-SA，不在仓库里，`meshdir` 在启动时替换成
-`scenes =`（留空则由 `rl =` 推出）指向的目录。换场景不是换文件：`sim/scenes/` 里再加一份 xml，
+`scene = "empty"` 回到上游的空场景；网格是 CC-BY-NC-SA，在子模块 `vendor/microduck_rl` 里，
+`meshdir` 在启动时替换成 `scenes =`（留空则由 `rl =` 推出）指向的目录。换场景不是换文件：`sim/scenes/` 里再加一份 xml，
 `sim/config.toml` 里把 `scene` 改成它的名字即可。
 
 
@@ -151,12 +156,12 @@ python3 -c 'import socket,json;s=socket.create_connection(("127.0.0.1",7801));s.
 
 `sim/microduck_sim/` 是 MuJoCo body 的源码（Apache-2.0，来自 `pollen-robotics/microduck` 的固定
 commit），随仓库分发。机器人描述（MJCF / 网格 / 执行器参数，约 25 MB）是
-CC-BY-NC-SA-4.0，不在仓库内；`sim/config.toml` 的 `repo =` 指向上游 checkout（`scenes =` 可以直接
+CC-BY-NC-SA-4.0，放在它自己的仓库里，即子模块 `vendor/microduck_rl`；`sim/config.toml` 的 `rl =` 指向它（`scenes =` 可以直接
 给场景目录。细节见 [`../sim/README.md`](sim.md)、[`../NOTICE.md`](../../NOTICE.md)。
 
-## 已知限制：`settle rest` 之后站不回来
+## rest 与 wake
 
-仿真里的 `robot.rest` 会让鸭子坐下并 limp，之后 `robot.init`（= `settle wake`）只把它标成
-`homed=yes`，但停在 `policy=held` / `sitting=yes`，`sit_toggle` 也不动 —— 之后所有移动工具都
-只会得到 `not_homed` 或 1 mm 的位移。想继续用就把栈重启一遍（`cargo xtask sim down && up`）。
-真机没有验证过是否同样如此，先按"仿真侧的限制"记着。
+`robot.rest` 让鸭子坐下、断电，并留下坐姿锁存、policy 关闭。重新站起来是三个调用，按此顺序：
+`robot.enable`（policy 开始驱动）、`robot.init`（上电、回 home）、`robot.do sit_toggle`
+（解除坐姿锁存）。`settle wake` 发的正是这三步，且只在 `robot.policies.sitting` 说需要时才发
+`sit_toggle`，所以休息后的鸭子不用重启整栈就能走。

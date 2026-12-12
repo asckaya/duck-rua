@@ -84,10 +84,10 @@ Alternatives: Kokoro-82M (Apache-2.0, 8 languages, no cloning, and Kokoro-FastAP
 
 ## Inference on the board
 
-The RK3566's NPU has no runtime on community Armbian (no `librknnrt.so`); `sherpa-onnx` has
-rk3566 streaming ASR models (zipformer small, about 58 MB), and TTS only on CPU (RTF 0.5–1.5,
-competing for cores with the 50 Hz control loop). The way to deploy is to keep ASR/TTS on a machine
-with a GPU and let the board speak HTTP.
+Board-side inference needs the RK3566's NPU runtime (`librknnrt.so`); `sherpa-onnx` has rk3566
+streaming ASR models (zipformer small, about 58 MB), and TTS only on CPU (RTF 0.5–1.5, competing
+for cores with the 50 Hz control loop). With a GPU on the network, ASR/TTS run there and the board
+speaks HTTP.
 
 ## What was measured
 

@@ -63,6 +63,13 @@
 `roller_stand`）才允许，否则拒绝并列出这只鸭子真正有的技能。接受名字不等于有轮子：仿真鸭子会
 接受 `setMode roller`，然后立刻摔倒。
 
+## 起身
+
+`robot.init` 只给关节上电并回到 home 位，不会启动行走 policy；冷启动的 `robotd` 需要
+`robot.enable { on: true }` 之后 `robot.move`/`robot.do` 才会动，而坐着的鸭子要
+`robot.do sit_toggle` 才起身。`settle wake` 依次做这三件事（`enable` → `init` → 若 `sitting`
+再 `sit_toggle`），所以能让休息后的鸭子走起来的是它，而不是单独的 `init`。
+
 ## guard 顺序
 
 `crates/agentd-core/src/guard.rs` 的 `check()` 按此顺序求值，第一条命中即返回：
@@ -72,10 +79,11 @@
 3. `yielded`（`pad_released < pad_handback`，默认 1500 ms）
 4. `taken`（`autonomous`）
 5. `taken`（`other_driver`）
-6. `not_homed` / `unknown`（宽限 `homing_grace`，默认 6 s，等待期不发命令）
-7. `low_battery`（默认 6.9 V）
-8. `blocked`（前方 < 0.25 m 且 vx > 0；`front_stop_m` 为 `None` 时不启用）
-9. 调用方超时 / 取消 / panic → `robot.stop()`
+6. `disabled`（`robot.policies` 的 `enabled: false`：没有任何东西会驱动它）
+7. `not_homed` / `unknown`（宽限 `homing_grace`，默认 6 s，等待期不发命令）
+8. `low_battery`（默认 6.9 V）
+9. `blocked`（前方 < 0.25 m 且 vx > 0；`front_stop_m` 为 `None` 时不启用）
+10. 调用方超时 / 取消 / panic → `robot.stop()`
 
 第 2、3、4、5 条**不发任何命令**：`robotd` 是 last-writer-wins，发 `robot.stop` 会抢走方向盘。
 

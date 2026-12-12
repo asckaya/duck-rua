@@ -14,7 +14,7 @@
 |---|---|
 | 分层、术语、频率契约 | [`architecture.md`](architecture.md) |
 | 速率、步态区间、guard 顺序、构建约束 | [`contracts.md`](contracts.md) |
-| 19 个 tool 各自什么时候用、`stop` 怎么归因 | [`tools.md`](tools.md) |
+| 22 个 tool 各自什么时候用、`stop` 怎么归因 | [`tools.md`](tools.md) |
 | 面板、两块画面、`multipart` 视频流 | [`panel.md`](panel.md) |
 | 语音端点、参考部署、实测 | [`voice.md`](voice.md) |
 | 叫它一声就开始说话（唤醒词） | [`wake.md`](wake.md) |
@@ -24,7 +24,7 @@
 
 ## 代码即文档
 
-- `crates/agentd-mcp/src/catalog.rs` — 19 个 tool 的真源（名字、说明、JSON Schema）
+- `crates/agentd-mcp/src/catalog.rs` — 22 个 tool 的真源（名字、说明、JSON Schema）
 - `crates/agentd-panel/src/routes.rs` — 面板的每一条路由与它的超时
 - `crates/agentd-core/src/guard.rs` — guard 顺序就是 `check()` 的顺序
 - `crates/agentd-core/src/motion/` — 步态区间与终止条件

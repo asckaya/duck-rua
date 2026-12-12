@@ -31,11 +31,15 @@ mod body;
 mod jobs;
 mod look;
 mod motion;
+mod places;
 mod talk;
 
-pub use self::body::{AutonomyArgs, FaceArgs, ModeArgs, PlayArgs, PostureArgs, SettleArgs};
-pub use self::look::NO_OBSERVATION_TEXT;
+pub use self::body::{
+    AutonomyArgs, FaceArgs, ModeArgs, PlayArgs, PostureArgs, SettleArgs, VolumeArgs,
+};
+pub use self::look::{HeadArgs, NO_OBSERVATION_TEXT, SeeArgs, WhereArgs};
 pub use self::motion::{DriveArgs, GotoArgs, ScanArgs, StepArgs};
+pub use self::places::PlaceArgs;
 
 /// Bounds on waiting for the two things a fresh connection does not have yet. Same figures as
 /// the CLI, for the same reason: the robot is answering, so "nothing yet" is not an answer.
@@ -58,6 +62,9 @@ pub struct Tools {
     /// `observe` and the panel read the same last frame: two subscriptions would be two answers
     /// to one question.
     tof: Tof,
+    /// Where named places are kept. `None` is `$XDG_CACHE_HOME/agentd/places.json`; a test (or a
+    /// second profile) can point it elsewhere.
+    places: std::sync::RwLock<Option<std::path::PathBuf>>,
 }
 
 impl Tools {
@@ -68,6 +75,22 @@ impl Tools {
             eyes: std::sync::RwLock::new(eyes),
             jobs: Jobs::new(),
             tof,
+            places: std::sync::RwLock::new(None),
+        }
+    }
+
+    /// Keep this process's places somewhere else.
+    pub fn with_places(self, path: std::path::PathBuf) -> Self {
+        if let Ok(mut places) = self.places.write() {
+            *places = Some(path);
+        }
+        self
+    }
+
+    fn places_path(&self) -> Result<std::path::PathBuf, String> {
+        match self.places.read().ok().and_then(|path| path.clone()) {
+            Some(path) => Ok(path),
+            None => self::places::places_file(),
         }
     }
 
@@ -109,8 +132,18 @@ impl Tools {
     pub async fn call(&self, name: &str, args: Value) -> Output {
         match name {
             "observe" => self.observe().await,
-            "where" => self.where_is().await,
-            "see" => self.see().await,
+            "where" => match parsed("where", args) {
+                Ok(args) => self.where_is(args).await,
+                Err(output) => output,
+            },
+            "see" => match parsed("see", args) {
+                Ok(args) => self.see(args).await,
+                Err(output) => output,
+            },
+            "head" => match parsed("head", args) {
+                Ok(args) => self.head(args).await,
+                Err(output) => output,
+            },
             "stop" => self.stop().await,
             "scan" => match parsed("scan", args) {
                 Ok(args) => self.scan(args).await,
@@ -118,6 +151,10 @@ impl Tools {
             },
             "goto" => match parsed("goto", args) {
                 Ok(args) => self.goto(args).await,
+                Err(output) => output,
+            },
+            "place" => match parsed("place", args) {
+                Ok(args) => self.place(args).await,
                 Err(output) => output,
             },
             "step" => match parsed("step", args) {
@@ -150,6 +187,10 @@ impl Tools {
             },
             "face" => match parsed("face", args) {
                 Ok(args) => self.face(args).await,
+                Err(output) => output,
+            },
+            "volume" => match parsed("volume", args) {
+                Ok(args) => self.volume(args).await,
                 Err(output) => output,
             },
             "posture" => match parsed("posture", args) {
@@ -383,12 +424,17 @@ pub(crate) fn report_text(report: &Report) -> String {
 
 // ── arguments ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ActArgs {
     /// A skill name from `observe`, exactly as the daemon spells it.
     pub skill: String,
+    /// The twist this run's network is fed, in place of the skill's stored constant: three
+    /// numbers whose meaning is the policy's own (the object grasp reads the object's place on
+    /// the floor, `[x, y, 0]` in metres from the trunk). Refused for a skill that declares no
+    /// range, and refused outside it.
+    pub command: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

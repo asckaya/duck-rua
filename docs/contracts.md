@@ -79,13 +79,27 @@ returns:
 3. `yielded` (`pad_released < pad_handback`, 1500 ms by default)
 4. `taken` (`autonomous`)
 5. `taken` (`other_driver`)
-6. `not_homed` / `unknown` (`homing_grace`, 6 s by default; nothing is sent while waiting)
-7. `low_battery` (6.9 V by default)
-8. `blocked` (ahead < 0.25 m and vx > 0; not enforced when `front_stop_m` is `None`)
-9. the caller timed out / cancelled / panicked → `robot.stop()`
+6. `disabled` (`robot.policies` says `enabled: false`: nothing will drive it)
+7. `not_homed` / `unknown` (`homing_grace`, 6 s by default; nothing is sent while waiting)
+8. `low_battery` (6.9 V by default)
+9. `blocked` (ahead < 0.25 m and vx > 0; not enforced when `front_stop_m` is `None`)
+10. the caller timed out / cancelled / panicked → `robot.stop()`
 
-Items 2, 3, 4 and 5 **send nothing at all**: `robotd` is last-writer-wins, and sending `robot.stop`
-would be taking the wheel.
+Items 2–6 **send nothing at all**: `robotd` is last-writer-wins, and sending `robot.stop` would be
+taking the wheel.
+
+`disabled` is read from `robot.policies`, not inferred from a silent `robot.do`: a robot with
+`[policy] enabled = false` is a bench robot, and `not_homed`'s "wait for the rise" would be advice
+to wait for something nobody asked for. `settle wake` on such a robot powers the joints and says so
+instead of pretending the policy started.
+
+## Starting the body
+
+`robot.init` powers the joints and ramps to the home pose; it does not start the walking policy.
+`robot.enable { on: true }` is what a cold `robotd` needs before `robot.move`/`robot.do`, and a
+seated duck stays seated until `robot.do sit_toggle`. `settle wake` does all three in that order
+(`enable`, `init`, and `sit_toggle` if `robot.policies.sitting`), which is why it — not `init`
+alone — is the command that makes a rested duck walkable.
 
 ### Turning sends no forward motion
 

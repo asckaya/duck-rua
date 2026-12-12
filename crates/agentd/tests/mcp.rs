@@ -15,9 +15,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// The tools a model is allowed to reach for. Order is the order they are declared in.
-const TOOLS: [&str; 19] = [
-    "observe", "where", "see", "scan", "step", "goto", "drive", "act", "wait", "cancel", "stop",
-    "say", "speak", "settle", "play", "face", "posture", "mode", "autonomy",
+const TOOLS: [&str; 22] = [
+    "observe", "where", "see", "scan", "head", "step", "goto", "place", "drive", "act", "wait",
+    "cancel", "stop", "say", "speak", "settle", "play", "face", "volume", "posture", "mode",
+    "autonomy",
 ];
 
 struct Client {

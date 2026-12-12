@@ -97,5 +97,5 @@ manager 随最后一个登录会话消失，agentd 也跟着停。
 | 命名地点（记 odom 位姿） | 走一遍 | 本次开机 |
 | `mapd` 地图帧 | 上游 `mapd` + `[map] enabled` | 跨开机 |
 
-社区 Armbian 上没有 `/run/mapd/map.sock`；官方 Yocto 镜像 v1.4.2 起带 `mapd`，且只在自主模式
-打开时建图。
+`where --frame map` 和 `observe` 的 map 行每两秒读一次 `map.status`；没有地图守护进程应答时
+它们会直说，而不是编一个位姿。

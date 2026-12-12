@@ -6,15 +6,14 @@
 # file plus the arguments you typed, and there is no third place for a value to hide.
 # A missing key is an error, not a default: an invisible default is a setting nobody knows about.
 
-# A complete upstream checkout: the MJCF, the meshes, and the robotd/mediad/tofd sources all live
-# inside it. The public repository has only code and none of these assets, so this points at the
-# full robot tree. A relative path resolves against the repository root; to leave this file alone,
-# `--set repo=/path/to/microduck`. The `vendor/microduck` submodule is code only — not enough to
-# run the simulator.
-repo = "~/microduck"
-# Relative to `repo`: the MJCF and the training tree.
-rl = "training/microduck_rl"
-daemons = "daemon/microduck-feetech-src"
+# The two official repositories, pinned as submodules (`git submodule update --init`), so the
+# commit a stack runs on is a line in this repository's history:
+#   daemons  robotd/tofd/mediad/mapd/animation  (github.com/pollen-robotics/microduck)
+#   rl       MJCF, meshes, scenes, training     (github.com/pollen-robotics/microduck_rl)
+# The meshes are CC-BY-NC-SA-4.0 and stay in that repository; this one only points at it.
+# A relative path resolves against the repository root; `--set daemons=/path` overrides it.
+daemons = "vendor/microduck"
+rl = "vendor/microduck_rl"
 # Blank means "work it out from `rl`"; only write it to use a different mesh set.
 scenes = ""
 # Sockets, logs, scene copies and policies all live here.

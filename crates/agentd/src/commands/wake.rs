@@ -843,6 +843,7 @@ pub(crate) struct Listening {
 pub(crate) async fn listen(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     file: &std::path::Path,
     ears: Listening,
 ) -> anyhow::Result<ExitCode> {
@@ -913,7 +914,7 @@ pub(crate) async fn listen(
     }
 
     let report = Reporter::new(panel.as_deref());
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     let tools = Arc::new(agentd_mcp::tools::Tools::new(
         duck,
         voice.clone(),

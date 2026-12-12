@@ -7,8 +7,9 @@
 
 use agentd_core::{Tof, Voice};
 use agentd_mcp::tools::{
-    ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, ModeArgs, PlayArgs,
-    PostureArgs, SayArgs, ScanArgs, SettleArgs, SpeakArgs, StepArgs, Tools, WaitArgs,
+    ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, HeadArgs, ModeArgs,
+    PlaceArgs, PlayArgs, PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SpeakArgs, StepArgs,
+    Tools, VolumeArgs, WaitArgs, WhereArgs,
 };
 use agentd_test_support::{Control, FakeOptions};
 use std::time::Duration;
@@ -59,7 +60,7 @@ async fn observe_reads_the_robot_and_moves_nothing() {
 async fn where_says_which_frame_the_numbers_are_in() {
     let (tools, _control) = tools().await;
 
-    let text = tools.where_is().await.text;
+    let text = tools.where_is(WhereArgs::default()).await.text;
 
     assert!(text.starts_with("frame odom"), "{text}");
     assert!(text.contains("x "), "{text}");
@@ -73,6 +74,7 @@ async fn a_stale_skill_name_is_refused_with_the_real_list() {
     let output = tools
         .act(ActArgs {
             skill: "sit_toggle".to_owned(),
+            ..ActArgs::default()
         })
         .await;
 
@@ -92,6 +94,7 @@ async fn a_skill_the_duck_has_runs() {
     let output = tools
         .act(ActArgs {
             skill: "standup".to_owned(),
+            ..ActArgs::default()
         })
         .await;
 
@@ -111,6 +114,7 @@ async fn goto_says_reached_when_it_arrives() {
                     y: 0.0,
                     yaw: None,
                     timeout_s: Some(10.0),
+                    ..Default::default()
                 })
                 .await,
         )
@@ -135,6 +139,7 @@ async fn a_duck_on_its_side_is_not_walked_and_the_answer_says_so() {
                     y: 0.0,
                     yaw: None,
                     timeout_s: Some(5.0),
+                    ..Default::default()
                 })
                 .await,
         )
@@ -159,6 +164,7 @@ async fn drive_ends_on_its_own() {
                     vy: 0.0,
                     vyaw: 0.0,
                     seconds: Some(0.4),
+                    ..Default::default()
                 })
                 .await,
         )
@@ -196,7 +202,7 @@ async fn an_unknown_sound_is_refused_with_the_bank() {
 async fn see_without_a_camera_says_so_instead_of_inventing_a_picture() {
     let (tools, _control) = tools().await;
 
-    let output = tools.see().await;
+    let output = tools.see(SeeArgs::default()).await;
 
     assert!(output.failed);
     assert!(output.images.is_empty());
@@ -232,6 +238,7 @@ async fn step_walks_along_the_heading_the_duck_is_facing() {
                     vy: 0.0,
                     vyaw: 0.6,
                     seconds: Some(0.5),
+                    ..Default::default()
                 })
                 .await,
         )
@@ -318,6 +325,7 @@ async fn a_second_motion_queues_behind_the_first() {
             y: 0.0,
             yaw: None,
             timeout_s: Some(10.0),
+            ..Default::default()
         })
         .await;
     let second = tools
@@ -361,6 +369,7 @@ async fn cancel_ends_a_motion_and_says_which_one() {
             y: 0.0,
             yaw: None,
             timeout_s: Some(20.0),
+            ..Default::default()
         })
         .await;
     let job = started.job.expect("a job id");
@@ -402,6 +411,7 @@ async fn a_gait_that_will_not_move_is_not_called_a_walk() {
             vy: 0.0,
             vyaw: 0.0,
             seconds: Some(2.0),
+            ..Default::default()
         })
         .await;
     let report = tools.settle(started).await;
@@ -425,6 +435,7 @@ async fn cancelling_a_queued_job_leaves_the_running_one_alone() {
             y: 0.0,
             yaw: None,
             timeout_s: Some(20.0),
+            ..Default::default()
         })
         .await;
     let first_id = first.job.expect("goto answers with a job");
@@ -520,7 +531,7 @@ async fn a_step_that_only_turns_does_not_walk_a_circle() {
     // gait floor while it pivots — that arc both misses the heading and looks like a stall.
     let (tools, _control) = tools().await;
 
-    let before = tools.where_is().await.text;
+    let before = tools.where_is(WhereArgs::default()).await.text;
     let started = tools
         .step(StepArgs {
             forward: 0.0,
@@ -594,6 +605,7 @@ async fn a_skill_the_daemon_drives_itself_is_not_a_typo() {
     let output = tools
         .act(ActArgs {
             skill: "sit_toggle".to_owned(),
+            ..ActArgs::default()
         })
         .await;
     assert!(!output.failed, "{}", output.text);
@@ -618,8 +630,8 @@ async fn a_four_way_sweep_finishes_without_being_told_someone_else_took_over() {
 }
 
 #[tokio::test]
-async fn settle_states_are_three_and_the_third_is_refused() {
-    let (tools, _control) = tools().await;
+async fn settle_has_four_states_and_wake_starts_the_policy() {
+    let (tools, control) = tools().await;
 
     let rest = tools
         .settle_body(SettleArgs {
@@ -629,15 +641,25 @@ async fn settle_states_are_three_and_the_third_is_refused() {
     assert!(!rest.failed, "{}", rest.text);
     assert!(rest.text.contains("limp"), "{}", rest.text);
 
+    control.set_enabled(false);
     let wake = tools
         .settle_body(SettleArgs {
             state: "wake".into(),
         })
         .await;
     assert!(!wake.failed, "{}", wake.text);
-    assert!(wake.text.contains("home pose"), "{}", wake.text);
+    assert!(wake.text.contains("driving"), "{}", wake.text);
+    assert!(control.enabled(), "wake left the policy off");
 
-    // A word the duck does not know comes back with the three it does.
+    let reboot = tools
+        .settle_body(SettleArgs {
+            state: "reboot".into(),
+        })
+        .await;
+    assert!(!reboot.failed, "{}", reboot.text);
+    assert!(reboot.text.contains("rebooted"), "{}", reboot.text);
+
+    // A word the duck does not know comes back with the four it does.
     let wrong = tools
         .settle_body(SettleArgs {
             state: "sleep".into(),
@@ -645,6 +667,330 @@ async fn settle_states_are_three_and_the_third_is_refused() {
         .await;
     assert!(wrong.failed);
     assert!(wrong.text.contains("rest"), "{}", wrong.text);
+    assert!(wrong.text.contains("reboot"), "{}", wrong.text);
+}
+
+#[tokio::test]
+async fn a_rested_duck_stands_up_again() {
+    // Rest leaves the seat latched and the policy off; `init` alone powers it and loses to the
+    // latch. `settle wake` is the sequence that gets a walking duck back.
+    let (tools, control) = tools().await;
+    let _ = tools
+        .settle_body(SettleArgs {
+            state: "rest".into(),
+        })
+        .await;
+
+    let wake = tools
+        .settle_body(SettleArgs {
+            state: "wake".into(),
+        })
+        .await;
+    assert!(!wake.failed, "{}", wake.text);
+
+    let walked = tools
+        .step(StepArgs {
+            forward: 0.05,
+            left: 0.0,
+            turn: 0.0,
+            timeout_s: Some(10.0),
+        })
+        .await;
+    let walked = tools
+        .wait(WaitArgs {
+            job: walked.job,
+            timeout_s: Some(15.0),
+        })
+        .await;
+    assert!(!walked.failed, "{}", walked.text);
+    assert!(!walked.text.contains("not_homed"), "{}", walked.text);
+    assert!(control.enabled(), "the policy is still off");
+}
+
+#[tokio::test]
+async fn wake_on_a_robot_without_policies_says_so_instead_of_pretending() {
+    let (tools, _control) = tools_with(FakeOptions {
+        enabled: false,
+        ..FakeOptions::default()
+    })
+    .await;
+
+    let wake = tools
+        .settle_body(SettleArgs {
+            state: "wake".into(),
+        })
+        .await;
+    assert!(!wake.failed, "{}", wake.text);
+    assert!(wake.text.contains("switched off"), "{}", wake.text);
+}
+
+#[tokio::test]
+async fn act_carries_a_command_and_a_refusal_is_reported_as_one() {
+    let (tools, control) = tools().await;
+
+    let aimed = tools
+        .act(ActArgs {
+            skill: "standup".to_owned(),
+            command: Some([0.3, -0.1, 0.0]),
+        })
+        .await;
+    assert!(!aimed.failed, "{}", aimed.text);
+    assert_eq!(
+        control.dos(),
+        vec![("standup".to_owned(), Some([0.3, -0.1, 0.0]))]
+    );
+
+    // The policy is off: the daemon answers `accepted: false`, and that must not read as "ran".
+    control.set_enabled(false);
+    let refused = tools
+        .act(ActArgs {
+            skill: "kick_left".to_owned(),
+            ..ActArgs::default()
+        })
+        .await;
+    assert!(refused.failed);
+    assert!(
+        refused.text.contains("policy is not driving"),
+        "{}",
+        refused.text
+    );
+}
+
+#[tokio::test]
+async fn volume_reads_and_sets_the_speaker() {
+    let (tools, _control) = tools().await;
+
+    let read = tools.volume(VolumeArgs { level: None }).await;
+    assert!(!read.failed, "{}", read.text);
+    assert!(read.text.contains("55"), "{}", read.text);
+
+    let set = tools.volume(VolumeArgs { level: Some(20) }).await;
+    assert!(!set.failed, "{}", set.text);
+    assert!(set.text.contains("20%"), "{}", set.text);
+
+    let too_loud = tools.volume(VolumeArgs { level: Some(101) }).await;
+    assert!(too_loud.failed);
+}
+
+#[tokio::test]
+async fn play_names_a_chorale_piece_by_its_name_and_tracks_a_laser() {
+    let (tools, _control) = tools().await;
+
+    let laser = tools
+        .play(PlayArgs {
+            game: "laser".into(),
+            on: Some(true),
+            ..PlayArgs::default()
+        })
+        .await;
+    assert!(!laser.failed, "{}", laser.text);
+
+    let piece = tools
+        .play(PlayArgs {
+            game: "chorale".into(),
+            on: Some(true),
+            piece: Some("samba".into()),
+        })
+        .await;
+    // The fake refuses to sing; what matters is the name resolved instead of being refused as
+    // unknown.
+    assert!(piece.failed);
+    assert!(!piece.text.contains("no piece"), "{}", piece.text);
+
+    let unknown = tools
+        .play(PlayArgs {
+            game: "chorale".into(),
+            on: Some(true),
+            piece: Some("greensleeves".into()),
+        })
+        .await;
+    assert!(unknown.failed);
+    assert!(unknown.text.contains("Samba"), "{}", unknown.text);
+}
+
+#[tokio::test]
+async fn face_lights_the_lamp_in_a_colour_at_a_brightness() {
+    let (tools, _control) = tools().await;
+
+    let red = tools
+        .face(FaceArgs {
+            light: Some(true),
+            color: Some("red".into()),
+            brightness: Some(0.5),
+            ..FaceArgs::default()
+        })
+        .await;
+    assert!(!red.failed, "{}", red.text);
+    assert!(red.text.contains("light on red at 0.50"), "{}", red.text);
+
+    let wrong = tools
+        .face(FaceArgs {
+            color: Some("octarine".into()),
+            ..FaceArgs::default()
+        })
+        .await;
+    assert!(wrong.failed);
+    assert!(wrong.text.contains("magenta"), "{}", wrong.text);
+}
+
+#[tokio::test]
+async fn head_moves_only_the_joints_it_was_given() {
+    let (tools, control) = tools().await;
+
+    let moved = tools
+        .head(HeadArgs {
+            head_yaw: Some(0.4),
+            ..HeadArgs::default()
+        })
+        .await;
+    assert!(!moved.failed, "{}", moved.text);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let sent = control.heads();
+    assert_eq!(sent.len(), 1);
+    assert!((sent[0].head_yaw - 0.4).abs() < 1e-9);
+    // The others keep their measured angle: the fake reports zeros.
+    assert_eq!(sent[0].head_pitch, 0.0);
+    assert_eq!(sent[0].neck_pitch, 0.0);
+
+    let empty = tools.head(HeadArgs::default()).await;
+    assert!(empty.failed);
+}
+
+#[tokio::test]
+async fn drive_replays_a_chunked_prefix_without_stopping_between_segments() {
+    let (tools, _control) = tools().await;
+
+    let started = tools
+        .drive(DriveArgs {
+            chunks: Some(vec![[0.2, 0.0, 0.0, 0.6], [0.0, 0.0, 0.5, 0.4]]),
+            ..DriveArgs::default()
+        })
+        .await;
+    let done = tools
+        .wait(WaitArgs {
+            job: started.job,
+            timeout_s: Some(10.0),
+        })
+        .await;
+    assert!(!done.failed, "{}", done.text);
+    assert!(done.text.contains("2 segment(s)"), "{}", done.text);
+    let report = done.report.expect("a report");
+    assert!(report.travelled_m > 0.02, "{}", done.text);
+
+    let too_long = tools
+        .drive(DriveArgs {
+            chunks: Some(vec![[0.1, 0.0, 0.0, 10.0]; 5]),
+            ..DriveArgs::default()
+        })
+        .await;
+    assert!(too_long.failed);
+    assert!(too_long.text.contains("30 s"), "{}", too_long.text);
+}
+
+#[tokio::test]
+async fn a_place_remembers_lists_and_forgets() {
+    // `frame: odom` keeps the test off mapd, and off the map socket a CI machine has no daemon
+    // for.
+    let dir = std::env::temp_dir().join(format!("agentd-places-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (tools, _control) = tools().await;
+    let tools = tools.with_places(dir.join("places.json"));
+
+    let saved = tools
+        .place(PlaceArgs {
+            action: "remember".into(),
+            name: Some("corner".into()),
+            frame: Some("odom".into()),
+        })
+        .await;
+    assert!(!saved.failed, "{}", saved.text);
+
+    let listed = tools
+        .place(PlaceArgs {
+            action: "list".into(),
+            ..PlaceArgs::default()
+        })
+        .await;
+    assert!(listed.text.contains("corner"), "{}", listed.text);
+
+    let forgot = tools
+        .place(PlaceArgs {
+            action: "forget".into(),
+            name: Some("corner".into()),
+            ..PlaceArgs::default()
+        })
+        .await;
+    assert!(!forgot.failed, "{}", forgot.text);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn goto_in_the_map_frame_without_mapd_names_the_missing_piece() {
+    let (tools, _control) = tools().await;
+    let output = tools
+        .goto(GotoArgs {
+            x: 1.0,
+            y: 0.0,
+            frame: Some("map".into()),
+            ..GotoArgs::default()
+        })
+        .await;
+    assert!(output.failed);
+    assert!(output.text.contains("no mapd"), "{}", output.text);
+}
+
+#[tokio::test]
+async fn observe_names_a_failed_policy_change() {
+    let (tools, _control) = tools_with(FakeOptions {
+        change_error: Some("walk: no such file".to_owned()),
+        ..FakeOptions::default()
+    })
+    .await;
+    let text = tools.observe().await.text;
+    assert!(text.contains("last change: walk: no such file"), "{text}");
+}
+
+#[tokio::test]
+async fn see_says_when_the_frame_it_looked_at_was_taken() {
+    let (tools, _control) = tools().await;
+    let output = tools.see(SeeArgs::default()).await;
+    // No camera in tests, but the pose line is still the evidence line.
+    assert!(output.text.contains("robot t "), "{}", output.text);
+    assert!(output.text.contains("frame "), "{}", output.text);
+}
+
+#[tokio::test]
+async fn see_aims_the_head_at_a_point_before_the_shutter() {
+    let (tools, _control) = tools().await;
+
+    let output = tools
+        .see(SeeArgs {
+            x: Some(0.5),
+            y: Some(0.0),
+            z: Some(0.0),
+            ..SeeArgs::default()
+        })
+        .await;
+    // No camera in this test, but the aim must have been sent — the failure names the camera,
+    // not the aim.
+    assert!(output.failed);
+    assert!(
+        output.text.contains("no camera configured"),
+        "{}",
+        output.text
+    );
+    assert!(output.text.contains("aimed at"), "{}", output.text);
+
+    let half = tools
+        .see(SeeArgs {
+            x: Some(0.5),
+            ..SeeArgs::default()
+        })
+        .await;
+    assert!(half.failed);
+    assert!(half.text.contains("all three"), "{}", half.text);
 }
 
 /// A robot with no speaker says so, and does not quietly make a noise somewhere else.
@@ -668,6 +1014,7 @@ async fn a_game_the_duck_refuses_says_why() {
         .play(PlayArgs {
             game: "theremin".into(),
             on: Some(true),
+            ..PlayArgs::default()
         })
         .await;
     assert!(!theremin.failed, "{}", theremin.text);
@@ -678,6 +1025,7 @@ async fn a_game_the_duck_refuses_says_why() {
         .play(PlayArgs {
             game: "chorale".into(),
             on: Some(true),
+            ..PlayArgs::default()
         })
         .await;
     assert!(chorale.failed);
@@ -687,6 +1035,7 @@ async fn a_game_the_duck_refuses_says_why() {
         .play(PlayArgs {
             game: "poker".into(),
             on: None,
+            ..PlayArgs::default()
         })
         .await;
     assert!(wrong.failed);
@@ -701,6 +1050,7 @@ async fn face_sets_the_beak_and_says_nothing_else() {
         .face(FaceArgs {
             mouth: Some(0.6),
             light: Some(true),
+            ..FaceArgs::default()
         })
         .await;
     assert!(!open.failed, "{}", open.text);
@@ -709,18 +1059,13 @@ async fn face_sets_the_beak_and_says_nothing_else() {
     let off_scale = tools
         .face(FaceArgs {
             mouth: Some(2.0),
-            light: None,
+            ..FaceArgs::default()
         })
         .await;
     assert!(off_scale.failed);
     assert!(off_scale.text.contains("0 is shut"), "{}", off_scale.text);
 
-    let empty = tools
-        .face(FaceArgs {
-            mouth: None,
-            light: None,
-        })
-        .await;
+    let empty = tools.face(FaceArgs::default()).await;
     assert!(empty.failed);
 }
 

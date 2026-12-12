@@ -123,7 +123,7 @@ pub fn trunk_height(port: u16) -> Option<f64> {
 }
 
 /// The names a state directory holds, and none of them start with anything else.
-pub const NAMES: [&str; 5] = ["robotd", "body", "mediad", "fidelity", "tofd"];
+pub const NAMES: [&str; 6] = ["robotd", "body", "mediad", "fidelity", "tofd", "mapd"];
 
 pub fn tail(path: &Path, lines: usize) -> Result<()> {
     let status = Command::new("tail")
@@ -168,6 +168,17 @@ pub fn alive(pid: u32) -> bool {
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
+}
+
+/// Stop one daemon by its pidfile, leaving the rest of the stack alone.
+pub fn stop_one(state: &Path, name: &str, expected: &[&str]) {
+    let pidfile = state.join(format!("{name}.pid"));
+    if let Ok(text) = fs::read_to_string(&pidfile) {
+        if let Ok(pid) = text.trim().parse::<u32>() {
+            stop(pid, expected);
+        }
+        let _ = fs::remove_file(&pidfile);
+    }
 }
 
 pub fn stop_all(state: &Path, patterns: &[String], sockets: &[&Path]) {

@@ -12,7 +12,7 @@ service 与 backend 两层。
 ┌─ agent layer ────────────────────────────────────────────────┐
 │  MCP client · HTTP client · 网页面板 · agentd think（内置循环） │
 └──────────────────────────┬───────────────────────────────────┘
-                           │  19 个 tool call（JSON、1 Hz 上下）
+                           │  22 个 tool call（JSON、1 Hz 上下）
 ┌─ orchestration layer ────┴───────────────────────────────────┐
 │  catalog（tool spec）· dispatcher · skill loop（20 Hz）· guard │
 └──────────────────────────┬───────────────────────────────────┘
@@ -36,7 +36,7 @@ service 与 backend 两层。
 | 词 | 在这个仓库里的意思 |
 |---|---|
 | harness | 整个 agentd：把 tool 调度、执行、反馈串起来 |
-| toolkit / catalog | `crates/agentd-mcp/src/catalog.rs` 的 `CATALOG`，19 个 tool 的唯一真源 |
+| toolkit / catalog | `crates/agentd-mcp/src/catalog.rs` 的 `CATALOG`，22 个 tool 的唯一真源 |
 | tool spec | 一个 `ToolDef`：名字、说明、JSON Schema |
 | agent runtime | 外部的 MCP 客户端，或内置的 `agentd think` |
 | skill loop | `crates/agentd-core/src/motion/`，以 20 Hz 把一次 tool call 执行到终点 |
@@ -59,16 +59,17 @@ service 与 backend 两层。
 
 ## 4. Tool 层
 
-19 个 tool，四个族：
+22 个 tool，四个族：
 
-- **感知**：`observe`（一次读全：pose、电压、policy、谁在开车、会被拒的原因、深度、手柄）、
-  `where`、`see`（返回图片，识别交给模型）、`scan`（转一圈，最多四张图）
-- **移动**：`step`（身体坐标，米/弧度）、`goto`（odom 坐标）、`drive`（固定 twist 固定时长）、
-  `wait` / `cancel`（取 job 的结果、停掉它）
-- **身体**：`act`（一次性 skill，名字运行时读）、`posture`（站着时的姿态偏移）、`mode`
+- **感知**：`observe`（一次读全：pose、电压、policy、谁在开车、会被拒的原因、深度、手柄、地图）、
+  `where`（odom 或 map）、`see`（返回图片和拍摄时刻，识别交给模型）、`scan`（转一圈，最多四张图）、
+  `head`（头部四关节直接给角）
+- **移动**：`step`（身体坐标，米/弧度）、`goto`（odom 或 map）、`place`（命名地点）、
+  `drive`（固定 twist，或按段回放的前缀）、`wait` / `cancel`（取 job 的结果、停掉它）
+- **身体**：`act`（一次性 skill，名字运行时读，可带瞄准）、`posture`（站着时的姿态偏移）、`mode`
   （walk / roller，要技能表里有 `roller_*`）、`autonomy`（把身体交给 `autod`）
 - **出声与表情**：`say`（内置音效）、`speak`（合成一句话，鸭子自己的喇叭）、`settle`
-  （起身 / 坐下 / 卸力）、`play`（soccer / theremin / chorale）、`face`（嘴与灯）、`stop`
+  （wake / rest / limp / reboot）、`play`（soccer / theremin / chorale / laser）、`face`（嘴、灯色与亮度）、`volume`、`stop`
 
 每个 tool 的返回都带 `stop` 原因（`reached` / `timeout` / `fallen` / `taken` / …）和一句
 `hint`，下一句话该说什么由它给出。`tool call 成功`、`动作执行了`、`任务达成` 是三件事，

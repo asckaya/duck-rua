@@ -6,13 +6,18 @@ The same agentd, with `--socket` pointed at the simulation, runs against the sim
 simulation side is `robotd --sim` plus a duck's body in MuJoCo: real physics, real policies.
 
 ```sh
-cargo xtask sim setup      # once: sim/.venv (uv sync) + build robotd / mediad
-cargo xtask sim up         # body + robotd --sim (+ camera / view)
+git submodule update --init  # once: the two official repositories, pinned
+cargo xtask sim setup        # once: sim/.venv, build the daemons
+cargo xtask sim up                         # body + robotd --sim + tofd + mapd (+ camera / view)
 cargo xtask sim status
+cargo xtask sim e2e                        # the whole tool surface against the live stack
+cargo xtask sim ctl robot do sit_toggle    # the official robotctl, on this stack
 cargo xtask sim down
 
-./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock observe
-./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock walk --vx 0.15 --seconds 4
+./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock \
+    --tof ~/.cache/agentd-sim/tofd.sock observe
+./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock \
+    --tof ~/.cache/agentd-sim/tofd.sock walk --vx 0.15 --seconds 4
 ```
 
 `walk` reports the measured displacement, not the commanded one.
@@ -23,8 +28,8 @@ cargo xtask sim down
 written into robotd are all in it, so one file shows what a stack is made of.
 
 ```toml
-repo = "~/microduck"
-rl = "training/microduck_rl"
+daemons = "vendor/microduck"
+rl = "vendor/microduck_rl"
 state = "~/.cache/agentd-sim"
 mode = "sim"                # or "fidelity"
 scene = "cluttered"         # sim/scenes/<name>.xml; "empty" is upstream's bare floor
@@ -96,9 +101,9 @@ gap to the on-board camera. `cargo xtask try` writes exactly this setting.
 By default it loads `sim/scenes/cluttered.xml`: upstream's `scene.xml` plus a basketball (which can be
 pushed), a low table, a wooden crate and a traffic cone.
 
-`scene = "empty"` goes back to upstream's bare scene; the meshes are CC-BY-NC-SA and are not in this
-repository, so `meshdir` is rewritten at startup to the directory `scenes =` names (or, left empty,
-the one derived from `rl =`). Changing the scene is not changing a file: add another xml to
+`scene = "empty"` goes back to upstream's bare scene; the meshes are CC-BY-NC-SA and live in the
+submodule `vendor/microduck_rl`, so `meshdir` is rewritten at startup to the directory `scenes =`
+names (or, left empty, the one derived from `rl =`). Changing the scene is not changing a file: add another xml to
 `sim/scenes/` and set `scene` in `sim/config.toml` to its name.
 
 ```
@@ -157,16 +162,16 @@ the same user can still connect, and `--tof $STATE/tofd.sock` is enough.
 ## Source
 
 `sim/microduck_sim/` is the MuJoCo body's source (Apache-2.0, from a pinned commit of
-`pollen-robotics/microduck`), distributed with this repository. The robot description (MJCF /
-meshes / actuator parameters, about 25 MB) is CC-BY-NC-SA-4.0 and is not in the repository;
-`sim/config.toml`'s `repo =` points at the upstream checkout (`scenes =` can name the scene
-directory outright). The details are in [`sim/README.md`](../sim/README.md) and
+`pollen-robotics/microduck_rl`), distributed with this repository. The robot description (MJCF /
+meshes / actuator parameters, about 25 MB) is CC-BY-NC-SA-4.0: its repository is the submodule
+`vendor/microduck_rl`, `sim/config.toml`'s `rl =` points at it, and `scenes =` can name the scene
+directory outright. The details are in [`sim/README.md`](../sim/README.md) and
 [`NOTICE.md`](../NOTICE.md).
 
-## A known limit: after `settle rest` it does not stand back up
+## Rest and wake
 
-`robot.rest` in simulation sits the duck down and goes limp; after that `robot.init` (= `settle
-wake`) only marks it `homed=yes` while it stays at `policy=held` / `sitting=yes`, and `sit_toggle`
-does not move it either — every moving tool after that gets `not_homed` or a 1 mm displacement. To
-carry on, restart the stack (`cargo xtask sim down && up`). Whether the real robot behaves the same
-has not been checked; this is recorded as a limit on the simulation side.
+`robot.rest` sits the duck down, cuts torque and leaves the seat latched with the policy off.
+Standing it again is three calls in this order: `robot.enable` (the policy drives), `robot.init`
+(power, ramp home) and `robot.do sit_toggle` (the latch lifts). `settle wake` sends exactly that
+and `sit_toggle` only when `robot.policies.sitting` says it is needed, so a rested duck is walkable
+without restarting the stack.

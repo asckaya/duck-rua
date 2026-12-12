@@ -13,7 +13,7 @@ backend layers and nothing else.
 ┌─ agent layer ────────────────────────────────────────────────┐
 │  MCP client · HTTP client · web panel · agentd think (built-in loop) │
 └──────────────────────────┬───────────────────────────────────┘
-                           │  19 tool calls (JSON, around 1 Hz)
+                           │  22 tool calls (JSON, around 1 Hz)
 ┌─ orchestration layer ────┴───────────────────────────────────┐
 │  catalog (tool spec) · dispatcher · skill loop (20 Hz) · guard │
 └──────────────────────────┬───────────────────────────────────┘
@@ -39,7 +39,7 @@ bin); `agentd-wake` is a separate branch (sherpa-onnx and silero, used only by `
 | word | what it means in this repository |
 |---|---|
 | harness | the whole of agentd: the thing that strings tool dispatch, execution and feedback together |
-| toolkit / catalog | `CATALOG` in `crates/agentd-mcp/src/catalog.rs`, the single source of truth for the 19 tools |
+| toolkit / catalog | `CATALOG` in `crates/agentd-mcp/src/catalog.rs`, the single source of truth for the 22 tools |
 | tool spec | one `ToolDef`: name, description, JSON Schema |
 | agent runtime | an external MCP client, or the built-in `agentd think` |
 | skill loop | `crates/agentd-core/src/motion/`, which runs one tool call to its end at 20 Hz |
@@ -63,19 +63,20 @@ neither the skill loop nor the model.
 
 ## 4. The tool layer
 
-19 tools, four families:
+22 tools, four families:
 
 - **Perception**: `observe` (one read of everything: pose, voltage, policy, who is driving, why a
-  command would be refused, depth, gamepad), `where`, `see` (returns an image, recognition is the
-  model's), `scan` (turn around, up to four pictures)
-- **Motion**: `step` (body frame, metres and radians), `goto` (odom), `drive` (a fixed twist for a
-  fixed time), `wait` / `cancel` (collect a job's result, stop it)
-- **Body**: `act` (a one-shot skill, its name read at runtime), `posture` (a standing pose offset),
-  `mode` (walk / roller, and `roller` needs a `roller_*` in the skill table), `autonomy` (hand the
-  body to `autod`)
+  command would be refused, depth, gamepad, map), `where` (odom or map), `see` (returns an image
+  and when it was taken, recognition is the model's), `scan` (turn around, up to four pictures),
+  `head` (the four head joints, straight)
+- **Motion**: `step` (body frame, metres and radians), `goto` (odom or map), `place` (named places),
+  `drive` (a fixed twist, or a chunked prefix), `wait` / `cancel` (collect a job's result, stop it)
+- **Body**: `act` (a one-shot skill, its name read at runtime, optionally aimed), `posture` (a
+  standing pose offset), `mode` (walk / roller, and `roller` needs a `roller_*` in the skill table),
+  `autonomy` (hand the body to `autod`)
 - **Sound and face**: `say` (the built-in effects), `speak` (synthesise a sentence through the duck's
-  own speaker), `settle` (get up / sit down / go limp), `play` (soccer / theremin / chorale), `face`
-  (mouth and lamp), `stop`
+  own speaker), `settle` (wake / rest / limp / reboot), `play` (soccer / theremin / chorale / laser),
+  `face` (mouth, lamp colour and brightness), `volume`, `stop`
 
 Every tool's return carries a `stop` reason (`reached` / `timeout` / `fallen` / `taken` / …) and a
 `hint` that says what the next sentence should be. `the tool call succeeded`, `the action was

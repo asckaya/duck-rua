@@ -66,7 +66,7 @@ impl AgentdServer {
 /// A child process on the same machine can speak stdio, but a phone, a second robot or a hosted
 /// assistant cannot: they need a URL. Sessions are kept because a client that negotiates before
 /// `2026-07-28` expects one, and `json_response` is on so a single-shot `tools/call` comes back
-/// as plain JSON rather than an event stream — easier for `curl`, and the nineteen tools never emit
+/// as plain JSON rather than an event stream — easier for `curl`, and the twenty-two tools never emit
 /// progress notifications mid-call.
 ///
 /// Host checking is rmcp's defence against DNS rebinding, and it only accepts loopback by
@@ -109,7 +109,7 @@ pub async fn serve_http(
 
 /// The published tool list, built from the catalog.
 ///
-/// Built once: `list_tools` can arrive on every client handshake, and nineteen schemas are a
+/// Built once: `list_tools` can arrive on every client handshake, and twenty-two schemas are a
 /// constant. The clone below is a `Cow` bump per name plus the schema maps — 18 µs versus the
 /// 61 µs it takes to generate them.
 pub fn tools() -> Vec<Tool> {

@@ -9,9 +9,6 @@
 /web/node_modules
 /web/dist
 
-# `vendor/duck-ipc-proto` IS committed: it is the wire contract this crate compiles against, and
-# checking it in is what makes a fresh clone build without a microduck checkout. Refresh it with
-# `scripts/sync-proto.sh` when moving to a new upstream commit, and commit the diff: a protocol
-# change that is not in the repository is a protocol change nobody reviewed. `vendor/microduck`
-# beside it is the submodule that script copies from (`.gitmodules`), not tracked content here.
 .cache/
+# The two official repositories are submodules under `vendor/`: the pins are commits in this
+# repository's history, and the CC-BY-NC-SA meshes never enter it.

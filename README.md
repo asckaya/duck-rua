@@ -7,7 +7,7 @@ into an action that ends, explains itself, and can refuse.
 
 ```
 agent (LLM / MCP client / panel)   0.2–1 Hz
-        │  19 tools
+        │  22 tools
 orchestration (catalog · dispatcher · skill loop · guard)   20 Hz
         │  duck IPC
 service (Duck · Eyes · Voice)
@@ -21,16 +21,23 @@ answer with a job id immediately; `wait` collects the result (20 s by default).
 
 ## Three ways in
 
+The protocol crate comes out of a submodule, so clone with `--recurse-submodules` (or run
+`git submodule update --init` once) before the first build.
+
 | What you want | Command | Needs |
 |---|---|---|
 | Watch how it works | `cargo xtask demo` | Rust |
-| Make a duck walk, talk and see | `cargo xtask try` | `uv sync` (in `sim/`) + `cargo build -p robotd` |
+| Make a duck walk, talk and see | `cargo xtask try` | `uv sync` (in `sim/`) |
 | Let Claude / a phone / another agent drive it | `serve --mcp` / `serve --http` | the same, or a real duck |
 
 `cargo xtask demo` starts a fake `robotd` (real protocol, real framing, real 500 ms deadman) and
-walks all 19 tools, including one call that gets refused. `cargo xtask try` starts the MuJoCo duck,
+walks all 22 tools, including one call that gets refused. `cargo xtask try` starts the MuJoCo duck,
 `mediad` (head camera + third-person view) and the web panel; with no model configured it uses
 `scripts/fake-llm.py` and `scripts/fake-speech.py`.
+
+The whole surface has an end-to-end check against the live MuJoCo stack:
+`cargo xtask sim up` once, then `cargo xtask sim e2e` (23 checks: stand, rest, wake, seat, map
+frame, head, a twist prefix, a named place, volume, face, reboot).
 
 ```sh
 cargo xtask try            # http://<this machine>:8770
@@ -41,8 +48,8 @@ cargo xtask try --down
 
 | | |
 |---|---|
-| 19 tools: `observe where see scan step goto drive act wait cancel stop say speak settle play face posture mode autonomy` | verified on L1, in simulation, and on a real duck |
-| Guard chain: `fallen yielded taken not_homed low_battery blocked timeout` | the order *is* the code |
+| 22 tools: `observe where see scan head step goto place drive act wait cancel stop say speak settle play face volume posture mode autonomy` | verified on L1, in simulation, and on a real duck |
+| Guard chain: `fallen yielded taken disabled not_homed low_battery blocked timeout` | the order *is* the code |
 | MCP stdio / streamable HTTP, both from one `catalog.rs` | end-to-end tests |
 | Web panel: two pictures, telemetry, skill buttons, voice, transcript | `serve --web` |
 | `think`: a built-in agent loop | `agentd think "…"` |
@@ -71,7 +78,7 @@ just matrix     # six feature combinations
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | The five layers, the vocabulary, the rates, the build and deploy units |
 | [`docs/contracts.md`](docs/contracts.md) | Rates, gait windows, guard order, the tool surface, the build |
-| [`docs/tools.md`](docs/tools.md) | The 19 tools and the guard order |
+| [`docs/tools.md`](docs/tools.md) | The 22 tools and the guard order |
 | [`docs/panel.md`](docs/panel.md) | The panel, the two pictures, `multipart` video |
 | [`docs/voice.md`](docs/voice.md) | ASR/TTS endpoints and what was measured |
 | [`docs/wake.md`](docs/wake.md) | Wake words (the example is 小鸭), the model, how to test them |
@@ -99,10 +106,10 @@ crates/agentd-panel/assets  front-end build output (one html file, emptied on bu
 crates/agentd-panel/pages   hand-written pages (OpenAPI's docs.html); the build leaves them alone
 web/                        panel sources (React + TS + Vite)
 sim/                        the MuJoCo body sources + pyproject.toml / uv.lock
-vendor/duck-ipc-proto       the protocol (exported from upstream by sha, committed with the tree)
-vendor/microduck            submodule: an upstream checkout, used only by `cargo xtask sync-proto`
+vendor/microduck            submodule: the protocol crate, the daemons, and what the sim builds
+vendor/microduck_rl         submodule: MJCF, meshes, scenes (CC-BY-NC-SA), and the training tree
 xtask/                      every repository command: sim, demo, try, wake-test, service, deploy,
-                            sync-proto, docs — `cargo xtask <name>`
+                            docs — `cargo xtask <name>`
 scripts/                    the two Python fakes, fake-llm.py and fake-speech.py
 deploy/                     systemd units, MCP client configuration
 docs/                       the table above
@@ -126,5 +133,5 @@ tools are six files, and merging any two of them only makes one of them fail sil
 ## Licence
 
 Apache-2.0 (`LICENSE`). The vendored simulator sources are Apache-2.0 as well; the robot
-description is CC-BY-NC-SA-4.0 and is not in this repository — point `repo =` in `sim/config.toml`
-at a local checkout. Item by item: [`NOTICE.md`](NOTICE.md).
+description is CC-BY-NC-SA-4.0 and lives in its own repository, pinned as the submodule
+`vendor/microduck_rl`. Item by item: [`NOTICE.md`](NOTICE.md).

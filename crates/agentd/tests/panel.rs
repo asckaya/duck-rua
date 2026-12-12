@@ -213,7 +213,7 @@ async fn the_page_and_every_document_behind_it_answer() {
     let (status, status_body) = panel.get_json("/api/status").await;
     assert_eq!(status, StatusCode::OK);
     let tools = status_body["tools"].as_array().expect("a tool list");
-    assert_eq!(tools.len(), 19, "the rail lists what the model can do");
+    assert_eq!(tools.len(), 22, "the rail lists what the model can do");
     assert!(
         status_body["ears"].is_u64(),
         "the ears toggle has to know whether anybody is listening: {status_body}"

@@ -10,10 +10,10 @@ members = [
     "crates/agentd-wake",
     "xtask",
 ]
-# Both are their own workspace roots: `duck-ipc-proto` is generated into place by
-# `cargo xtask sync-proto`, and `microduck` is the submodule the script reads it out of.
-# Without this cargo sees other roots in one tree and refuses to build at all.
-exclude = ["vendor/duck-ipc-proto", "vendor/microduck"]
+# The protocol and the daemons both come out of the `vendor/microduck` submodule, which is its own
+# workspace root; without this cargo sees two roots in one tree and refuses to build at all.
+# `git submodule update --init` is what makes the crate below exist.
+exclude = ["vendor/microduck"]
 
 # Release: thin LTO and one codegen unit. The board is a 4-core A55 with 963 MB, so the win is
 # mostly smaller code and better inlining in the hot paths (`ipc`, `motion`, `tof`), and the cost is
@@ -32,7 +32,7 @@ publish = false
 # Latest stable at the time of writing; `just outdated` re-checks with cargo-outdated.
 [workspace.dependencies]
 divan = "0.1.21"
-duck-ipc-proto = { path = "vendor/duck-ipc-proto" }
+duck-ipc-proto = { path = "vendor/microduck/duck-ipc-proto" }
 
 anyhow = "1.0.105"
 base64 = "0.23.1"

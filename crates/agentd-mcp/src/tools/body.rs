@@ -1,3 +1,4 @@
+use duck_ipc_proto::{ChoralePieces, FlashlightColor, FlashlightParams};
 use serde::Deserialize;
 
 use super::{ActArgs, Output, Tools, WaitArgs, told};
@@ -5,7 +6,6 @@ use super::{ActArgs, Output, Tools, WaitArgs, told};
 impl Tools {
     // ── the body, when it is not walking ─────────────────────────────────────
 
-    /// Run a one-shot skill, which must be one this duck actually has.
     pub async fn act(&self, args: ActArgs) -> Output {
         self.warm().await;
         let skills = self.duck.skills();
@@ -15,32 +15,35 @@ impl Tools {
             );
         }
         if !skills.iter().any(|known| known == &args.skill) {
-            // Named, not vague: the whole point of reading the list at runtime is that a stale
-            // name can be answered with the real one instead of a shrug.
             return Output::fail(format!(
                 "no skill `{}` on this duck. It has: {}",
                 args.skill,
                 skills.join(", ")
             ));
         }
+        if let Some(command) = args.command
+            && !command.iter().all(|value| value.is_finite())
+        {
+            return Output::fail(format!(
+                "command {command:?} is not finite; the three numbers are metres and radians"
+            ));
+        }
 
-        match self.duck.do_skill(&args.skill).await {
-            Ok(value) => {
-                let detail = value
-                    .get("duration_ms")
-                    .and_then(serde_json::Value::as_f64)
-                    .map(|ms| format!(" ({:.1} s)", ms / 1000.0))
-                    .unwrap_or_default();
-                Output::ok(format!("ran `{}`{detail}", args.skill))
-            }
+        let aimed = args
+            .command
+            .map(|[x, y, z]| format!(" at {x:+.3}, {y:+.3}, {z:+.3}"))
+            .unwrap_or_default();
+        match self.duck.do_skill(&args.skill, args.command).await {
+            // A refusal is an answer, not a transport error: report it instead of "ran".
+            Ok(result) => told(result.accepted, result.reason, || {
+                format!("ran `{}`{aimed}", args.skill)
+            })
+            .map_or_else(Output::fail, Output::ok),
             Err(error) => Output::fail(format!("`{}` was refused: {error}", args.skill)),
         }
     }
 
-    /// Start a motion and collect it — the shape every caller that has nobody to talk to wants.
-    ///
-    /// The budget is the motion's own: this waits for the thing it asked for, not for a guess
-    /// about how long it should take.
+    /// Start a motion and collect it.
     pub async fn settle(&self, started: Output) -> Output {
         let Some(job) = started.job else {
             return started;
@@ -58,7 +61,6 @@ impl Tools {
         .await
     }
 
-    /// Pose, power, or slack. The one verb that changes what the duck *is*, not where it goes.
     pub async fn settle_body(&self, args: SettleArgs) -> Output {
         self.warm().await;
         let outcome = match args.state.as_str() {
@@ -71,16 +73,24 @@ impl Tools {
                     )
                 },
             ),
-            "wake" => self.duck.init().await.map_or_else(
-                |error| Err(format!("could not wake: {error}")),
-                |_| Ok("standing up: powered, ramping to the home pose".to_owned()),
-            ),
+            "wake" => self.raise().await,
             "limp" => self.duck.relax().await.map_or_else(
                 |error| Err(format!("could not cut power: {error}")),
                 |_| Ok("power off: it will collapse if nothing is holding it".to_owned()),
             ),
+            "reboot" => self.duck.reboot_motors(Vec::new()).await.map_or_else(
+                |error| Err(format!("could not reboot the servos: {error}")),
+                |result| {
+                    told(result.accepted, result.reason, || {
+                        "every servo rebooted: torque is off, so `settle wake` stands it again"
+                            .to_owned()
+                    })
+                },
+            ),
             other => Err(format!(
-                "no settle state `{other}`. The three are: rest (sit, then limp), wake (power up, home pose), limp (power off where it stands)"
+                "no settle state `{other}`. The four are: rest (sit, then limp), wake (start the \
+                 policy, powered and at home), limp (power off where it stands), reboot (restart \
+                 every servo; it ends with torque off)"
             )),
         };
         match outcome {
@@ -89,7 +99,54 @@ impl Tools {
         }
     }
 
-    /// One of the duck's own games, on or off.
+    /// `settle wake`: enable the policy, power to home, and end the seat if there is one.
+    async fn raise(&self) -> Result<String, String> {
+        let policies = self.duck.policies();
+        if policies.as_ref().is_some_and(|policies| !policies.enabled) {
+            self.duck
+                .init()
+                .await
+                .map_err(|error| format!("could not wake: {error}"))?;
+            return Ok(
+                "powered and at the home pose — policies are switched off on this robot \
+                 (`[policy] enabled`), so nothing will drive it"
+                    .to_owned(),
+            );
+        }
+
+        let started = self
+            .duck
+            .enable(true)
+            .await
+            .map_err(|error| format!("could not start the policy: {error}"))?;
+        if !started.accepted {
+            return Err(format!(
+                "the duck would not start: {}",
+                started
+                    .reason
+                    .unwrap_or_else(|| "it did not say why".to_owned())
+            ));
+        }
+        self.duck.init().await.map_err(|error| {
+            format!("the policy started, but the joints would not come up: {error}")
+        })?;
+
+        if policies.as_ref().and_then(|policies| policies.sitting) == Some(true) {
+            let stood = self
+                .duck
+                .do_skill("sit_toggle", None)
+                .await
+                .map_err(|error| {
+                    format!("the policy is driving, but standing it failed: {error}")
+                })?;
+            return told(stood.accepted, stood.reason, || {
+                "the policy is driving, and it is standing up off the seat".to_owned()
+            });
+        }
+
+        Ok("the policy is driving: the duck holds itself up, and a walk will move it".to_owned())
+    }
+
     pub async fn play(&self, args: PlayArgs) -> Output {
         self.warm().await;
         let on = args.on.unwrap_or(true);
@@ -119,19 +176,33 @@ impl Tools {
                     })
                 },
             ),
-            "chorale" => self.duck.chorale(on).await.map_or_else(
-                |error| Err(format!("could not switch the chorale: {error}")),
+            "laser" => self.duck.laser_track(on).await.map_or_else(
+                |error| Err(format!("could not switch laser tracking: {error}")),
                 |result| {
                     told(result.accepted, result.reason, || {
                         format!(
-                            "chorale {} — listening for other ducks",
+                            "laser tracking {} — point a dot on the floor in front of it",
                             if on { "on" } else { "off" }
                         )
                     })
                 },
             ),
+            "chorale" => match self.chorale_piece(args.piece.as_deref()).await {
+                Ok(piece) => self.duck.chorale(on, piece).await.map_or_else(
+                    |error| Err(format!("could not switch the chorale: {error}")),
+                    |result| {
+                        told(result.accepted, result.reason, || {
+                            format!(
+                                "chorale {} — listening for other ducks",
+                                if on { "on" } else { "off" }
+                            )
+                        })
+                    },
+                ),
+                Err(error) => Err(error),
+            },
             other => Err(format!(
-                "no game `{other}`. This duck's games are: soccer, theremin, chorale"
+                "no game `{other}`. This duck's games are: soccer, theremin, chorale, laser"
             )),
         };
         match outcome {
@@ -140,10 +211,47 @@ impl Tools {
         }
     }
 
-    /// The beak and the lamp: the two things you can set continuously.
+    /// A piece name or id, resolved against what this duck can actually sing.
+    async fn chorale_piece(&self, wanted: Option<&str>) -> Result<Option<u8>, String> {
+        let Some(wanted) = wanted else {
+            return Ok(None);
+        };
+        if let Ok(id) = wanted.parse::<u8>() {
+            return Ok(Some(id));
+        }
+        let pieces: ChoralePieces = self
+            .duck
+            .chorale_pieces()
+            .await
+            .map_err(|error| format!("could not ask what this duck sings: {error}"))?;
+        match pieces
+            .pieces
+            .iter()
+            .find(|piece| piece.name.eq_ignore_ascii_case(wanted))
+        {
+            Some(piece) => Ok(Some(piece.piece)),
+            None => Err(format!(
+                "no piece `{wanted}`. This duck has: {}",
+                pieces
+                    .pieces
+                    .iter()
+                    .map(|piece| format!("{} ({})", piece.name, piece.piece))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+
+    /// The beak and the lamp.
     pub async fn face(&self, args: FaceArgs) -> Output {
-        if args.mouth.is_none() && args.light.is_none() {
-            return Output::fail("`face` needs `mouth` (0..1) or `light` (true/false)");
+        if args.mouth.is_none()
+            && args.light.is_none()
+            && args.color.is_none()
+            && args.brightness.is_none()
+        {
+            return Output::fail(
+                "`face` needs `mouth` (0..1), `light` (true/false), `color`, or `brightness`",
+            );
         }
         self.warm().await;
         let mut said = Vec::new();
@@ -158,15 +266,47 @@ impl Tools {
                 Err(error) => return Output::fail(format!("could not move the beak: {error}")),
             }
         }
-        if let Some(on) = args.light {
-            let params = duck_ipc_proto::FlashlightParams {
+
+        if args.light.is_some() || args.color.is_some() || args.brightness.is_some() {
+            let color = match args.color.as_deref() {
+                None => FlashlightColor::White,
+                Some(name) => match serde_json::from_value::<FlashlightColor>(name.into()) {
+                    Ok(color) => color,
+                    Err(_) => {
+                        return Output::fail(format!(
+                            "no lamp colour `{name}`. The seven are: white, red, green, blue, \
+                             yellow, cyan, magenta"
+                        ));
+                    }
+                },
+            };
+            if let Some(brightness) = args.brightness
+                && !(0.0..=1.0).contains(&brightness)
+            {
+                return Output::fail(format!(
+                    "brightness `{brightness}` is off the scale: 0 is dark, 1 is full"
+                ));
+            }
+            // A colour or a brightness is a reason to light it; `light: false` still wins.
+            let on = args.light.unwrap_or(true);
+            let params = FlashlightParams {
                 on,
                 toggle: false,
-                color: duck_ipc_proto::FlashlightColor::White,
-                brightness: None,
+                color,
+                brightness: args.brightness,
             };
             match self.duck.flashlight(params).await {
-                Ok(_) => said.push(format!("light {}", if on { "on" } else { "off" })),
+                Ok(_) => said.push(format!(
+                    "light {}{}{}",
+                    if on { "on" } else { "off" },
+                    args.color
+                        .as_deref()
+                        .map(|name| format!(" {name}"))
+                        .unwrap_or_default(),
+                    args.brightness
+                        .map(|level| format!(" at {level:.2}"))
+                        .unwrap_or_default()
+                )),
                 Err(error) => {
                     return Output::fail(format!("this duck has no lamp to switch: {error}"));
                 }
@@ -175,7 +315,36 @@ impl Tools {
         Output::ok(said.join(", "))
     }
 
-    /// Lean, crouch or sway: an offset held on top of whatever is walking.
+    /// The speaker level: read it, or set it in percent.
+    pub async fn volume(&self, args: VolumeArgs) -> Output {
+        self.warm().await;
+        match args.level {
+            None => match self.duck.volume().await {
+                Ok(result) => Output::ok(describe_volume(result.volume, result.applies)),
+                Err(error) => Output::fail(format!("could not read the volume: {error}")),
+            },
+            Some(level) => {
+                if level > 100 {
+                    return Output::fail(format!(
+                        "volume `{level}` is over 100, which is the codec's full level"
+                    ));
+                }
+                match self.duck.set_volume(level).await {
+                    Ok(result) => Output::ok(format!(
+                        "{}{}",
+                        describe_volume(result.volume, result.applies),
+                        if level == 0 {
+                            ", the speaker is muted"
+                        } else {
+                            ""
+                        }
+                    )),
+                    Err(error) => Output::fail(format!("could not set the volume: {error}")),
+                }
+            }
+        }
+    }
+
     pub async fn posture(&self, args: PostureArgs) -> Output {
         let clearing = args.active == Some(false);
         let (z, roll, pitch) = (
@@ -209,13 +378,10 @@ impl Tools {
         }
     }
 
-    /// Walk or roll. The law follows the mode, so this changes how `step` and `goto` drive.
     pub async fn drive_mode(&self, args: ModeArgs) -> Output {
         self.warm().await;
-        // Wheels are a capability, not a preference: a duck that has them advertises
-        // `roller_spin` / `roller_stand`, and a duck that does not will accept the name and then
-        // fall over the moment the controller changes under it. Measured in the simulator, which
-        // has no rollers: `mode roller` followed by a 0.3 m step ended `fallen` in 0.85 s.
+        // `roller` is a capability: a duck with wheels advertises `roller_*` skills. The
+        // simulator accepts the name and falls over, so the skill list is the gate.
         if args.mode == "roller"
             && !self
                 .duck
@@ -235,15 +401,11 @@ impl Tools {
         }
         match self.duck.set_mode(&args.mode).await {
             Ok(result) => {
-                // A daemon that echoes nothing still accepted the name; report what was asked
-                // for rather than an empty one.
                 let result_mode = if result.mode.is_empty() {
                     args.mode.clone()
                 } else {
                     result.mode.clone()
                 };
-                // Only the two modes this build has a law for get a claim about the law. A
-                // daemon that accepts a third name is believed, not interpreted.
                 let what = match result_mode.as_str() {
                     "roller" => "wheels: no gait dead band, and no sideways",
                     "walk" => "legs: the gait everything else is measured on",
@@ -255,7 +417,6 @@ impl Tools {
         }
     }
 
-    /// Hand the body to `autod`, or take it back.
     pub async fn autonomy(&self, args: AutonomyArgs) -> Output {
         self.warm().await;
         match self.duck.autonomous(args.on).await {
@@ -272,37 +433,59 @@ impl Tools {
     }
 }
 
+fn describe_volume(level: u8, applies: bool) -> String {
+    if applies {
+        format!("speaker at {level}%")
+    } else {
+        format!("speaker level stored as {level}%, but this board has no mixer to apply it")
+    }
+}
+
 // ── arguments ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SettleArgs {
-    /// rest, wake, or limp.
+    /// rest, wake, limp, or reboot.
     pub state: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PlayArgs {
-    /// soccer, theremin, or chorale.
+    /// soccer, theremin, chorale, or laser.
     pub game: String,
     /// True switches the game on, false off. Omitted means on.
     pub on: Option<bool>,
+    /// The chorale piece to conduct, by name or id. Omitted lets the duck choose.
+    pub piece: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FaceArgs {
     /// How open the beak is, 0 (shut) to 1 (wide). Omitted leaves it alone.
     pub mouth: Option<f64>,
-    /// The lamp on the head: true lights it, false puts it out. Omitted leaves it alone.
+    /// The lamp on the head. Omitted with a colour or brightness lights it; false puts it out.
     pub light: Option<bool>,
+    /// white, red, green, blue, yellow, cyan, magenta.
+    pub color: Option<String>,
+    /// 0 to 1 of full brightness.
+    pub brightness: Option<f64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct VolumeArgs {
+    /// Percent, 0 to 100. Omitted reads the level.
+    pub level: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PostureArgs {
@@ -316,7 +499,7 @@ pub struct PostureArgs {
     pub active: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModeArgs {
@@ -324,7 +507,7 @@ pub struct ModeArgs {
     pub mode: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AutonomyArgs {

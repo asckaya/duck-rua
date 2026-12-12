@@ -26,6 +26,11 @@ pub(crate) struct Faces {
 pub(crate) async fn serve(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    #[cfg_attr(
+        not(any(feature = "mcp", feature = "web", feature = "http")),
+        allow(unused_variables)
+    )]
+    map: &std::path::Path,
     file: &std::path::Path,
     view: Option<String>,
     faces: Faces,
@@ -54,7 +59,7 @@ pub(crate) async fn serve(
                  tools share one port"
             );
         }
-        return serve_web(socket, tof, file, view, &addr, http.is_some()).await;
+        return serve_web(socket, tof, map, file, view, &addr, http.is_some()).await;
     }
 
     #[cfg(not(feature = "web"))]
@@ -67,7 +72,7 @@ pub(crate) async fn serve(
 
     #[cfg(feature = "http")]
     if let Some(http_addr) = http.clone() {
-        return serve_http(socket, tof, file, &http_addr).await;
+        return serve_http(socket, tof, map, file, &http_addr).await;
     }
 
     #[cfg(not(feature = "http"))]
@@ -95,7 +100,7 @@ pub(crate) async fn serve(
             anyhow::bail!("pick a transport: `serve --mcp` is the one that exists");
         }
 
-        let duck = connect(socket, tof).await?;
+        let duck = connect(socket, tof, map).await?;
         // Publish nothing before there is a robot behind it. A model that connects to
         // a server whose `observe` fails learns to distrust the tools, which is a
         // harder habit to undo than a slow start.
@@ -139,6 +144,11 @@ pub(crate) async fn serve(
 async fn serve_web(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    #[cfg_attr(
+        not(any(feature = "mcp", feature = "web", feature = "http")),
+        allow(unused_variables)
+    )]
+    map: &std::path::Path,
     file: &std::path::Path,
     view: Option<String>,
     addr: &str,
@@ -156,7 +166,7 @@ async fn serve_web(
     // a duck that is still booting shows up in the page as `no frames yet` instead of as a
     // connection that never got made. `systemd` restarting this every two seconds because the
     // robot was slow is worse than a page that says so.
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
 
     // A missing file is a robot nobody has configured yet, which is a working state — the page
     // is where that gets fixed.
@@ -188,6 +198,7 @@ async fn serve_web(
 async fn serve_http(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     file: &std::path::Path,
     addr: &str,
 ) -> anyhow::Result<ExitCode> {
@@ -200,7 +211,7 @@ async fn serve_http(
 
     // `wait_for_first_frame` is not here on purpose: an address that answers is worth more than
     // one that is correct a few seconds earlier.
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
 
     let config = crate::settings(file);
     let tools = Arc::new(agentd_mcp::tools::Tools::new(

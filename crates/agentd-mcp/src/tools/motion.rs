@@ -42,6 +42,12 @@ impl Tools {
         let eyes = self.eyes();
         let start_yaw = state.odom.yaw;
         let sweep = Sweep {
+            start: (
+                state.odom.position[0],
+                state.odom.position[1],
+                state.odom.yaw,
+                state.t,
+            ),
             start_yaw,
             steps,
             step_rad,
@@ -100,14 +106,24 @@ impl Tools {
     /// Walk to a point in the odometry frame, closed loop at 20 Hz.
     pub async fn goto(&self, args: GotoArgs) -> Output {
         self.warm().await;
+        let (x, y, yaw) = match args.frame.as_deref() {
+            None | Some("odom") => (args.x, args.y, args.yaw),
+            Some("map") => match self.map_target(args.x, args.y, args.yaw).await {
+                Ok(target) => target,
+                Err(why) => return Output::fail(why),
+            },
+            Some(other) => {
+                return Output::fail(format!("no frame `{other}`. The two are: odom, map"));
+            }
+        };
         let duck = self.duck.clone();
         let law = Law::for_mode(self.duck.mode_name().as_deref().unwrap_or("walk"));
         self.launch("goto", move |lease| async move {
             let report = motion::goto(
                 &duck,
-                args.x,
-                args.y,
-                args.yaw,
+                x,
+                y,
+                yaw,
                 args.timeout_s.unwrap_or(WAIT_DEFAULT_S),
                 law,
                 &lease,
@@ -118,9 +134,39 @@ impl Tools {
         .await
     }
 
+    /// A map-frame point, expressed in odometry: the transform is the difference between the two
+    /// poses of one instant, so both have to be the same instant.
+    async fn map_target(
+        &self,
+        x: f64,
+        y: f64,
+        yaw: Option<f64>,
+    ) -> Result<(f64, f64, Option<f64>), String> {
+        let Some(map) = self.duck.map() else {
+            return Err("this robot has no mapd: `goto` only knows `odom`".to_owned());
+        };
+        let Some(state) = self.duck.state() else {
+            return Err("no telemetry yet".to_owned());
+        };
+        let here = map
+            .position(Duration::from_millis(600))
+            .await
+            .map_err(|why| format!("map frame: {why}"))?;
+        let delta = state.odom.yaw - here.yaw;
+        let (sin, cos) = delta.sin_cos();
+        let (dx, dy) = (x - here.x, y - here.y);
+        let ox = state.odom.position[0] + cos * dx - sin * dy;
+        let oy = state.odom.position[1] + sin * dx + cos * dy;
+        let odom_yaw = yaw.map(|yaw| state.odom.yaw + (yaw - here.yaw));
+        Ok((ox, oy, odom_yaw))
+    }
+
     /// Drive at a fixed twist for a fixed time. Takes raw velocity, still has an end.
     pub async fn drive(&self, args: DriveArgs) -> Output {
         self.warm().await;
+        if let Some(chunks) = args.chunks.clone() {
+            return self.drive_chunks(chunks).await;
+        }
         if args.vx == 0.0 && args.vy == 0.0 && args.vyaw == 0.0 {
             // Three defaults are a legal struct and a useless command: say which way rather than
             // holding still for a second and reporting that it did.
@@ -176,6 +222,56 @@ impl Tools {
         })
         .await
     }
+
+    /// The twist sequence a VLA predicts: one action, replayed by the same 20 Hz loop a single
+    /// `drive` uses, holding the wheel for the whole prefix.
+    async fn drive_chunks(&self, chunks: Vec<[f64; 4]>) -> Output {
+        if chunks.is_empty() || chunks.len() > 8 {
+            return Output::fail("`chunks` takes 1 to 8 segments");
+        }
+        let mut segments = Vec::with_capacity(chunks.len());
+        let mut total = 0.0;
+        let mut said = Vec::with_capacity(chunks.len());
+        for chunk in &chunks {
+            let [vx, vy, vyaw, seconds] = *chunk;
+            if ![vx, vy, vyaw, seconds]
+                .iter()
+                .all(|value| value.is_finite())
+            {
+                return Output::fail("every chunk entry must be a finite number");
+            }
+            if !(0.05..=10.0).contains(&seconds) {
+                return Output::fail(format!("chunk duration `{seconds}` s is outside 0.05–10"));
+            }
+            total += seconds;
+            let (cmd, capped) = motion::cap(MoveParams { vx, vy, vyaw });
+            said.push(format!(
+                "vx {:.2} vy {:.2} vyaw {:.2} for {seconds:.1} s{}",
+                cmd.vx,
+                cmd.vy,
+                cmd.vyaw,
+                if capped { " (capped)" } else { "" }
+            ));
+            segments.push((cmd, Duration::from_secs_f64(seconds)));
+        }
+        if total > 30.0 {
+            return Output::fail(format!("the prefix is {total:.1} s; the ceiling is 30 s"));
+        }
+        let duck = self.duck.clone();
+        self.launch("drive", move |lease| async move {
+            let report = motion::drive_schedule(&duck, &segments, &lease).await;
+            let text = format!(
+                "{}\n{} segment(s): {}\ntravelled {:.3} m in {:.1} s",
+                explain(&report),
+                said.len(),
+                said.join("; "),
+                report.travelled_m,
+                total
+            );
+            Output::motion(report.reached(), text).with_report(report)
+        })
+        .await
+    }
 }
 
 /// A whole sweep, inside one lease.
@@ -183,6 +279,9 @@ impl Tools {
 /// Free rather than a method because it runs in a job: it has to own everything it touches for as
 /// long as the job lasts, and a `&self` would tie the job to the call that started it.
 struct Sweep {
+    /// Where the sweep began: x, y, yaw (odom) and robot time. A picture is only evidence about
+    /// the moment it was taken, and this is that moment.
+    start: (f64, f64, f64, f64),
     start_yaw: f64,
     steps: u32,
     step_rad: f64,
@@ -209,6 +308,7 @@ impl Sweep {
             self.budget,
             self.start_yaw,
         );
+        let (start_x, start_y, start_yaw_line, start_t) = self.start;
         let mut lines = Vec::new();
         let mut images = Vec::new();
         let mut completed = false;
@@ -259,9 +359,12 @@ impl Sweep {
 
         // The first line says what the sweep did, because a caller reads the first line and a
         // list of headings with the verdict at the bottom reads as if it simply worked.
+        let origin = format!(
+            "from x {start_x:+.2} y {start_y:+.2} yaw {start_yaw_line:+.2} rad at robot t {start_t:.1} s"
+        );
         let headline = if completed {
             format!(
-                "swept {steps} headings, {:.0}° apart",
+                "swept {steps} headings, {:.0}° apart, {origin}",
                 step_rad.to_degrees()
             )
         } else {
@@ -336,7 +439,7 @@ mod tests {
 
 // ── arguments ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GotoArgs {
@@ -346,6 +449,9 @@ pub struct GotoArgs {
     pub y: f64,
     /// Optional heading to face once there, radians.
     pub yaw: Option<f64>,
+    /// `odom` (default) or `map`. The map frame survives reboots and is what a remembered place
+    /// is stored in; it needs `mapd`.
+    pub frame: Option<String>,
     /// Give up after this long. Default 20.
     pub timeout_s: Option<f64>,
 }
@@ -365,7 +471,7 @@ pub struct StepArgs {
     pub timeout_s: Option<f64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DriveArgs {
@@ -380,6 +486,10 @@ pub struct DriveArgs {
     pub vyaw: f64,
     /// How long to hold it. Default 1 s.
     pub seconds: Option<f64>,
+    /// A bounded prefix of twists instead of one: each entry is `[vx, vy, vyaw, seconds]`, and
+    /// the segments run back to back without stopping in between. At most 8 segments, each at
+    /// most 10 s, 30 s in total. `vx`/`vy`/`vyaw`/`seconds` are ignored when this is given.
+    pub chunks: Option<Vec<[f64; 4]>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

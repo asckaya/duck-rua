@@ -7,8 +7,11 @@ control loop, the ONNX policies, the safety envelope, fall detection, odometry, 
 surface — is the code that runs on a real duck.
 
 ```
-cargo xtask sim setup    # sim/.venv + the daemons
-cargo xtask sim up       # body + robotd
+git submodule update --init          # the two official repositories, pinned
+cargo xtask sim setup                # sim/.venv + the daemons
+cargo xtask sim up                   # body + robotd + tofd + mapd
+cargo xtask sim e2e                  # the whole tool surface, against the stack that is up
+cargo xtask sim ctl robot do sit_toggle   # the official robotctl, pointed here
 cargo run -p agentd -- observe
 ```
 
@@ -21,15 +24,17 @@ cargo run -p agentd -- observe
 | `microduck_sim/tof.py` | the 8×8 depth array as a height field, drawn onto rendered frames |
 | `microduck_sim/__init__.py` | provenance and the one addition |
 
-Vendored from `pollen-robotics/microduck` at commit `1bedd432d0f54411a4a6cfce4891abd6403582e2`,
-`training/microduck_rl/src/mjlab_microduck/sim/`. **Code is Apache-2.0** and vendored under the
+Vendored from `pollen-robotics/microduck_rl`, `src/mjlab_microduck/sim/` (the tree the submodule
+`vendor/microduck_rl` pins). **Code is Apache-2.0** and vendored under the
 terms in the repository's `LICENSE`. The robot description — meshes, MJCF, actuator parameters,
 25 MB of STL that live in `.../src/mjlab_microduck/robot/` upstream — is **CC-BY-NC-SA-4.0** in the
-upstream `pyproject.toml`, so it is *not* copied here. Point `MICRODUCK_RL` at a microduck checkout
-and the body will find it; that checkout is where the licence applies.
+upstream `pyproject.toml`, so it is *not* copied here. Both are submodules under `vendor/` — `vendor/microduck`
+(the daemons) and `vendor/microduck_rl` (the model and training tree) — so the commit a stack runs
+on is a line in this repository's history, and the meshes stay in the repository whose licence
+covers them.
 
 ```sh
-export MICRODUCK_RL=~/microduck/training/microduck_rl
+export MICRODUCK_RL=$PWD/vendor/microduck_rl
 ```
 
 or `MICRODUCK_SCENES=<...>/src/mjlab_microduck/robot/microduck` to name the directory directly.

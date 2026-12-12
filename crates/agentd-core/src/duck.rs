@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 
 use duck_ipc_proto::vetbook::Vetbook;
 use duck_ipc_proto::{
-    API_VERSION, AutonomyParams, Call, ChoraleParams, ChoraleResult, DoParams, FlashlightParams,
-    HeadParams, HealthResult, HelloParams, IntentResult, LookParams, LookResult, ModeResult,
-    ModelResult, MouthParams, MoveParams, PadBindingsResult, PoliciesResult, PoseParams,
+    API_VERSION, AutonomyParams, Call, ChoraleParams, ChoralePieces, ChoraleResult, DoParams,
+    EnableParams, FlashlightParams, HeadParams, HealthResult, HelloParams, IntentResult,
+    LaserTrackParams, LaserTrackResult, LookParams, LookResult, ModeResult, ModelResult,
+    MouthParams, MoveParams, PadBindingsResult, PoliciesResult, PoseParams, RebootMotorsParams,
     RobotState, SetModeParams, SkillsResult, SoccerParams, SoundParams, SoundTag, SubscribeParams,
-    SubscribeResult, ThereminParams, ThereminResult,
+    SubscribeResult, ThereminParams, ThereminResult, VolumeParams, VolumeResult,
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
@@ -26,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::guard::{Facts, Guard};
 use crate::ipc::{Event, IpcError, RpcClient};
+use crate::map::Map;
 use crate::tof::Tof;
 
 /// A state frame older than this is treated as gone, not as the present.
@@ -45,6 +47,8 @@ pub struct DuckOptions {
     /// The head's depth sensor, when one exists. It is a separate daemon on a separate socket,
     /// so it is a field of its own rather than something the robot connection could answer.
     pub tof: Option<Tof>,
+    /// `mapd`, when this process opened it. Same reasoning as [`Self::tof`].
+    pub map: Option<Map>,
 }
 
 impl Default for DuckOptions {
@@ -60,6 +64,7 @@ impl Default for DuckOptions {
             poll_interval: Duration::from_secs(2),
             guard: Guard::default(),
             tof: None,
+            map: None,
         }
     }
 }
@@ -633,6 +638,11 @@ impl Duck {
         self.inner.options.tof.as_ref()
     }
 
+    /// `mapd`, when this process opened one.
+    pub fn map(&self) -> Option<&Map> {
+        self.inner.options.map.as_ref()
+    }
+
     /// The nearest thing in front of the duck, in metres, from the head's depth sensor.
     ///
     /// `None` when there is no sensor, no model, no frame yet, or nothing in the band — see
@@ -657,6 +667,14 @@ impl Duck {
         Facts {
             state,
             homed: self.homed(),
+            // The configuration bit, not the Start latch: `[policy] enabled = false` never drives.
+            enabled: self
+                .inner
+                .watches
+                .policies
+                .borrow()
+                .as_ref()
+                .map(|policies| policies.enabled),
             pack_volts: self.pack_volts(),
             front_m: front_m.or_else(|| self.front_m(state)),
             pad_holding: self.pad_holding(state),
@@ -714,14 +732,25 @@ impl Duck {
 
     /// Run a one-shot skill. Discrete, so it uses a call: "refused, and here is why" is an
     /// answer the caller needs.
-    pub async fn do_skill(&self, skill: &str) -> Result<Value, IpcError> {
+    ///
+    /// `command` is the twist the skill's network is fed for this one run, in place of the
+    /// constant in its config entry — how a policy whose command means *where* (the object
+    /// grasp reads `[x, y, 0]`) is aimed. `None` is that constant, which is what a skill
+    /// trained on one value wants, and therefore the common case.
+    ///
+    /// The daemon refuses a command for a skill that declares no range, and refuses a value
+    /// outside it. Both refusals name the axis and the range; this returns them verbatim, so
+    /// the model can correct the number instead of guessing at a silent no.
+    pub async fn do_skill(
+        &self,
+        skill: &str,
+        command: Option<[f64; 3]>,
+    ) -> Result<IntentResult, IpcError> {
         self.inner
             .rpc()
-            .call(Call::RobotDo(DoParams {
+            .call_as(Call::RobotDo(DoParams {
                 skill: skill.to_owned(),
-                // The twist is the skill's own stored constant unless a caller asks otherwise;
-                // `agentd` runs skills, it does not aim them.
-                command: None,
+                command,
             }))
             .await
     }
@@ -746,8 +775,37 @@ impl Duck {
 
     /// Power the joints and ramp to the home pose. Needs no policy — this is the bench-robot
     /// verb, and the way back from `rest` and `relax`.
+    ///
+    /// It does **not** hand the robot to its policy: after it the duck stands, powered, and
+    /// nothing drives. Use [`Duck::enable`] for that.
     pub async fn init(&self) -> Result<Value, IpcError> {
         self.inner.rpc().call(Call::RobotInit).await
+    }
+
+    /// Hand the robot to its policy, or take it back — the pad's Start.
+    ///
+    /// This is the difference between a duck that stands and a duck that walks. `robotd` boots
+    /// with the policy off ("nothing drives until something asks"), so a client that only calls
+    /// [`Duck::init`] gets a powered duck at home and a gait that never engages. From limp, this
+    /// brings it up on its way to driving; from the seat it stays seated — what ends a sit is
+    /// the `sit_toggle` skill, not this.
+    ///
+    /// `on:false` stops the policy while holding the pose; it is not `relax`, which cuts torque.
+    pub async fn enable(&self, on: bool) -> Result<IntentResult, IpcError> {
+        self.inner
+            .rpc()
+            .call_as(Call::RobotEnable(EnableParams { on, toggle: false }))
+            .await
+    }
+
+    /// Reboot servos by id; empty means every one. The way back from a servo in a hardware
+    /// error without pulling the battery. It clears the policy latch, so the duck needs an
+    /// `enable` (or `init`) afterwards.
+    pub async fn reboot_motors(&self, ids: Vec<u8>) -> Result<IntentResult, IpcError> {
+        self.inner
+            .rpc()
+            .call_as(Call::RobotRebootMotors(RebootMotorsParams { ids }))
+            .await
     }
 
     /// Cut power to the joints. The robot collapses if nothing is holding it up: the caller is
@@ -808,13 +866,45 @@ impl Duck {
     }
 
     /// Look for other ducks to sing with. Refused by a robot that has not opted in.
-    pub async fn chorale(&self, active: bool) -> Result<ChoraleResult, IpcError> {
+    ///
+    /// `piece` pins which piece this duck picks when it conducts; a follower sings whatever the
+    /// conductor advertises, so an ensemble needs it set on every duck. `None` lets it choose.
+    pub async fn chorale(
+        &self,
+        active: bool,
+        piece: Option<u8>,
+    ) -> Result<ChoraleResult, IpcError> {
         self.inner
             .rpc()
-            .call_as(Call::RobotChorale(ChoraleParams {
-                active,
-                piece: None,
-            }))
+            .call_as(Call::RobotChorale(ChoraleParams { active, piece }))
+            .await
+    }
+
+    /// What this duck can sing: built in first, then downloaded, each with the id
+    /// [`Duck::chorale`] takes.
+    pub async fn chorale_pieces(&self) -> Result<ChoralePieces, IpcError> {
+        self.inner.rpc().call_as(Call::RobotChoralePieces).await
+    }
+
+    /// Track a red laser dot on the floor, or stop. Shared with everything else: a pushed stick
+    /// wins over the dot, so this can be left on while driving.
+    pub async fn laser_track(&self, active: bool) -> Result<LaserTrackResult, IpcError> {
+        self.inner
+            .rpc()
+            .call_as(Call::RobotLaserTrack(LaserTrackParams { active }))
+            .await
+    }
+
+    /// The speaker level, as the daemon has it stored.
+    pub async fn volume(&self) -> Result<VolumeResult, IpcError> {
+        self.inner.rpc().call_as(Call::RobotVolume).await
+    }
+
+    /// Set the speaker level, percent 0–100. Over 100 is refused, not clamped.
+    pub async fn set_volume(&self, volume: u8) -> Result<VolumeResult, IpcError> {
+        self.inner
+            .rpc()
+            .call_as(Call::RobotSetVolume(VolumeParams { volume }))
             .await
     }
 }

@@ -2,42 +2,46 @@
 
 > **English** · [中文](zh-CN/tools.md)
 
-The 19 tools are everything the model can see. Every action has an end state, every failure is
+The 22 tools are everything the model can see. Every action has an end state, every failure is
 attributed to a `stop`, and every one of them carries a `hint` saying what to do next.
 
 | tool | what it is for | what comes back |
 |---|---|---|
-| `observe` | one read of everything: pose, voltage, policy, who is driving, whether it would be refused, the nearest zone of head depth. Moves nothing | `text`, optionally JSON |
-| `where` | coordinates only, with the `frame` name | `frame odom  x=… y=… yaw=…` |
-| `see` | take a look ahead. Returns an **image**; the recognition is the model's job | `text` + JPEG |
-| `scan` | turn around and look. `steps` 1–8, `images` 0–4 (fewer than the steps means evenly spaced), about 14 kB of base64 each | `job`; `wait` gives `text` + up to 4 pictures |
+| `observe` | one read of everything: pose, voltage, policy, who is driving, whether it would be refused, the nearest zone of head depth, and where the map puts the duck. Moves nothing | `text`, optionally JSON |
+| `where` | coordinates only, with the `frame` name: `odom` (default) or `map` | `frame odom  x=… y=… yaw=…`; `frame: map` needs `mapd` |
+| `see` | take a look ahead, optionally after aiming the head at `x`/`y`/`z` (trunk frame, metres). Returns an **image** and the pose/time it was taken at; the recognition is the model's job | `text` + JPEG |
+| `scan` | turn around and look. `steps` 1–8, `images` 0–4 (fewer than the steps means evenly spaced), about 14 kB of base64 each; the first line says where and when the sweep started | `job`; `wait` gives `text` + up to 4 pictures |
+| `head` | the head's four joints in radians (`neck_pitch`, `head_pitch`, `head_yaw`, `head_roll`); omitted joints keep their angle, `alpha` overrides the glide rate | `ok` / out of range |
 | `step` | body frame: `forward` metres, `left` metres, `turn` radians. The turn happens first | `job`; `wait` gives `stop` + `travelled_m` |
-| `goto` | an odom point, closed loop to 5 cm / 0.12 rad | `job`; `wait` gives `stop` + `err_m` + `err_yaw_rad` |
-| `drive` | a given twist for a fixed time; the twist is clamped by `motion::cap` to `MAX_*` | `job`; `wait` gives `stop` + `travelled_m` |
-| `act` | run a one-shot skill, its name read from `robot.policies` | `ok` / `duration` / the reason it was refused |
+| `goto` | a point in `frame` `odom` (default) or `map`, closed loop to 5 cm / 0.12 rad | `job`; `wait` gives `stop` + `err_m` + `err_yaw_rad` |
+| `place` | named places: `remember` (frame `map` or `odom`), `forget`, `list`, `goto` | `ok` / the saved names |
+| `drive` | a given twist for a fixed time, or `chunks` — up to 8 `[vx, vy, vyaw, seconds]` segments replayed back to back (a VLA prefix); twists are clamped by `motion::cap` | `job`; `wait` gives `stop` + `travelled_m` |
+| `act` | run a one-shot skill, its name read from `robot.policies`; `command` `[x,y,z]` is the target a policy-driven skill takes, in metres | `ok` / the reason it was refused |
 | `wait` | collect one action's result; with no `job`, whichever ends first. `timeout_s` defaults to waiting it out (300 s ceiling), and you may ask for less | `stop` + numbers, or "still queued / still running" |
 | `cancel` | stop one action by `job`; with no `job`, stop them all and stop the duck | `cancelled` |
 | `stop` | stop now, without consulting the model | `stopped` |
 | `speak` | say something through the duck's own speaker (needs `[tts] play`; says so plainly if it cannot) | `ok` / no mouth, or synthesis failed |
 | `say` | play a sound: `greet` `inquire` `chirp` `peck` `alarm` `coo` `wheee` `bwep` | `ok` / unknown name |
-| `settle` | what the body is doing rather than where it is going: `rest` (sit → rest pose → power down → restart the servos, ending limp) / `wake` (power up, back to home) / `limp` (power down in place, it will sag) | `ok` / the three names |
-| `play` | the duck's own games: `soccer` (find the ball, walk to it, kick, it drives itself) / `theremin` (depth as an instrument, your hand is the pitch) / `chorale` (find other ducks and sing together) | `ok` / the reason it was refused |
-| `face` | continuous expression: `mouth` 0–1 open and shut, `light` the head lamp on and off | `ok` / out of range, or no lamp |
+| `settle` | what the body is doing rather than where it is going: `wake` (start the walking policy, power up to home, end a seat) / `rest` (sit → rest pose → power down → restart the servos, ending limp) / `limp` (power down in place, it will sag) / `reboot` (restart the servos, ending with torque off) | `ok` / the four names |
+| `play` | the duck's own games: `soccer` (find the ball, walk to it, kick, it drives itself) / `theremin` (depth as an instrument, your hand is the pitch) / `chorale` (find other ducks and sing together, `piece` by name or id) / `laser` (follow a dot on the floor) | `ok` / the reason it was refused |
+| `face` | continuous expression: `mouth` 0–1 open and shut, the head lamp on/off, in `color` (white red green blue yellow cyan magenta) and `brightness` 0–1 | `ok` / out of range, or no lamp |
+| `volume` | the speaker level in percent; omit `level` to read it, `0` mutes | `ok` / over 100, or no mixer |
 | `posture` | a standing offset: `z` crouch (metres), `roll`/`pitch` (radians); **cannot walk while held** (the daemon switches to the stand network), `active:false` returns to neutral at once | `ok` / asking for an offset and a reset at the same time |
 | `mode` | how it drives: `walk` on two legs, `roller` on wheels (no gait dead zone, cannot strafe); `roller` needs a `roller_*` policy in the skill table and is refused outright without one | `ok` / the modes this duck can drive |
 | `autonomy` | hand the body to `autod` (`on:true`) or take it back (`on:false`); while it is out, the moving tools stand aside | `ok` / the reason it was refused |
 
 `step` is the default "what a person said": `forward 0.5` is half a metre forward no matter what
-frame you are thinking in. `goto` eats odom: the origin is fixed at boot, the x axis is the heading
-at that moment, and the duck turning does not turn the axes. To speak in body terms, use `step`.
+frame you are thinking in. `goto` takes `frame: odom` (default — the origin is fixed at boot, the x
+axis is the heading at that moment, and the duck turning does not turn the axes) or `frame: map`
+(`mapd`'s frame, which survives reboots). To speak in body terms, use `step`.
 
 When `scan` is asked for fewer images than steps they are taken evenly, so `steps 4, images 2`
 shoots the first and third headings.
 
 ## An action is a job
 
-`goto`, `step`, `drive` and `scan` return a job id immediately; the action runs in the background
-and `wait` collects it.
+`goto`, `step`, `drive`, `scan` and `place goto` return a job id immediately; the action runs in
+the background and `wait` collects it.
 
 - **One hand on the duck at a time**: a second action queues, and sends no command until it has the
   wheel. Queuing is not failure, and `wait` says it is queued.
@@ -63,7 +67,8 @@ and `wait` collects it.
 | `fallen` | it fell; wait for `autod` to get up | wait 6 s, then `observe` |
 | `yielded` | the gamepad is driving | do not retry, wait |
 | `taken` | the duck is in its own program, or someone else holds the wheel | do not retry, say so |
-| `not_homed` | the policy just loaded and it is not standing yet | wait, and `observe` until `homed=yes` |
+| `not_homed` | the policy just loaded and it is not standing yet | wait, and `observe` until `homed=yes`; `settle wake` starts it |
+| `disabled` | policies are switched off in the robot's configuration (`[policy] enabled = false`) | nothing will drive it; turn that on and restart `robotd` |
 | `unknown` | the daemon has not answered with its policy yet | wait a second, `observe` |
 | `low_battery` | below the floor | charge it |
 | `blocked` | something is directly ahead | turn, or take another route |
@@ -79,12 +84,13 @@ In order, and the first hit returns. Items 2–5 only answer; they send nothing.
    for `autod`)
 4. `taken` — `autonomous` is true, the duck is running itself
 5. `taken` — `move.source` is a live writer that is neither us nor `padd`
-6. `not_homed` / `unknown` — not standing yet, or the daemon has not answered; a 6 s grace, and
+6. `disabled` — `robot.policies` says `enabled: false`; waiting would wait for nothing
+7. `not_homed` / `unknown` — not standing yet, or the daemon has not answered; a 6 s grace, and
    nothing is sent while waiting
-7. `low_battery` — below 6.9 V
-8. `blocked` — something within 25 cm ahead and the action is forward; the probe *is* the command
+8. `low_battery` — below 6.9 V
+9. `blocked` — something within 25 cm ahead and the action is forward; the probe *is* the command
    this tick would send
-9. the caller timed out / cancelled / panicked — `robot.stop()`
+10. the caller timed out / cancelled / panicked — `robot.stop()`
 
 `observe`'s `drive` line gives `source`, `pad_held`, `autonomous` and `clamped_by`, so the model
 knows whether the wheel is its before it looks.

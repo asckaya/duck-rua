@@ -10,6 +10,7 @@ use crate::{connect, settings, wait_for_first_frame};
 pub(crate) async fn think(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
     file: &std::path::Path,
     goal: &str,
     base: Option<String>,
@@ -28,7 +29,7 @@ pub(crate) async fn think(
         })?;
     println!("thinking with {}", llm.describe());
 
-    let duck = connect(socket, tof).await?;
+    let duck = connect(socket, tof, map).await?;
     wait_for_first_frame(&duck).await?;
     let tools = Arc::new(agentd_mcp::tools::Tools::new(
         duck,

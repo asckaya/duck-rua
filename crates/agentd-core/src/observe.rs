@@ -204,6 +204,11 @@ pub struct Observation {
     pub enabled: Option<bool>,
     pub homed: Option<bool>,
     pub sitting: Option<bool>,
+    /// The last policy change that failed. The robot keeps running what it had, so this is
+    /// degraded, never unhealthy.
+    pub change_error: Option<String>,
+    /// Slots that are not running what was asked of them, as `slot: error`.
+    pub slot_errors: Vec<String>,
     pub driving: Driving,
     /// Whatever `robotd` currently answers to. Never a hardcoded list.
     pub skills: Arc<Vec<String>>,
@@ -354,6 +359,20 @@ impl Observation {
             enabled: policies.as_ref().map(|p| p.enabled),
             homed: policies.as_ref().and_then(|p| p.homed),
             sitting: policies.as_ref().and_then(|p| p.sitting),
+            change_error: policies.as_ref().and_then(|p| p.change_error.clone()),
+            slot_errors: policies
+                .as_ref()
+                .map(|p| {
+                    p.slots
+                        .iter()
+                        .filter_map(|slot| {
+                            slot.error
+                                .as_ref()
+                                .map(|error| format!("{}: {error}", slot.slot))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             driving: Driving {
                 source: state.movement.source.clone(),
                 pad: duck.pad_holding(&state),
@@ -486,6 +505,17 @@ impl Observation {
                 "loop   {achieved} of {:.1} Hz, {} missed{age}",
                 loop_health.target_hz, loop_health.missed
             );
+        }
+        if self.change_error.is_some() || !self.slot_errors.is_empty() {
+            let mut said = self.slot_errors.join("; ");
+            if let Some(error) = &self.change_error {
+                if !said.is_empty() {
+                    said.push_str("; ");
+                }
+                said.push_str("last change: ");
+                said.push_str(error);
+            }
+            let _ = writeln!(out, "slots  {said}");
         }
         if !self.head.is_empty() {
             let joints = if self.head_joints.len() == self.head.len() {

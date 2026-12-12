@@ -42,14 +42,15 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let socket = cli.socket_path();
     let tof = cli.tof_path();
+    let map = cli.map_path();
     // Resolved once, so every face of the binary reads the same file.
     let file = settings_file(&cli);
 
     match cli.command {
-        Command::Observe { json } => commands::observe(&socket, &tof, json).await,
+        Command::Observe { json } => commands::observe(&socket, &tof, &map, json).await,
 
         Command::Goto { x, y, yaw, timeout } => {
-            commands::goto(&socket, &tof, x, y, yaw, timeout).await
+            commands::goto(&socket, &tof, &map, x, y, yaw, timeout).await
         }
 
         Command::Step {
@@ -57,20 +58,20 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             left,
             turn,
             timeout,
-        } => commands::step(&socket, &tof, forward, left, turn, timeout).await,
+        } => commands::step(&socket, &tof, &map, forward, left, turn, timeout).await,
 
         Command::Walk {
             vx,
             vy,
             vyaw,
             seconds,
-        } => commands::walk(&socket, &tof, vx, vy, vyaw, seconds).await,
+        } => commands::walk(&socket, &tof, &map, vx, vy, vyaw, seconds).await,
 
-        Command::Where => commands::where_is(&socket, &tof).await,
+        Command::Where { frame } => commands::where_is(&socket, &tof, &map, frame.as_deref()).await,
 
-        Command::Act { skill } => commands::act(&socket, &tof, &skill).await,
+        Command::Act { skill } => commands::act(&socket, &tof, &map, &skill).await,
 
-        Command::Stop => commands::stop(&socket, &tof).await,
+        Command::Stop => commands::stop(&socket, &tof, &map).await,
 
         Command::Serve {
             mcp,
@@ -82,6 +83,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             commands::serve(
                 &socket,
                 &tof,
+                &map,
                 &file,
                 view,
                 commands::Faces {
@@ -168,7 +170,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             #[cfg(feature = "think")]
             {
-                commands::think(&socket, &tof, &file, &goal, base, model).await
+                commands::think(&socket, &tof, &map, &file, &goal, base, model).await
             }
         }
     }
@@ -177,6 +179,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 pub(crate) async fn connect(
     socket: &std::path::Path,
     tof: &std::path::Path,
+    map: &std::path::Path,
 ) -> anyhow::Result<Duck> {
     // Flattened into one message on purpose: `anyhow`'s alternate form walks the source chain,
     // and `io::Error` reprints its own text there, which turns one missing socket into the same
@@ -189,6 +192,7 @@ pub(crate) async fn connect(
         // The command line opens the depth sensor on the same terms the server does, so a
         // one-shot `observe` can report what is in front and refuse to walk into it.
         tof: Some(agentd_core::Tof::open(tof)),
+        map: Some(agentd_core::Map::open(map)),
         ..DuckOptions::default()
     };
     Duck::connect_unix(socket, options)

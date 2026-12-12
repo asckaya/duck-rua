@@ -1,6 +1,9 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use agentd_core::Observation;
+use duck_ipc_proto::{HeadParams, LookParams};
+use serde::Deserialize;
 
 use super::{Output, Tools};
 use crate::vision::Eyeball;
@@ -9,6 +12,10 @@ use crate::vision::Eyeball;
 pub const NO_OBSERVATION_TEXT: &str = "no robot.state frame yet — robotd may be up without a \
     policy loaded, or the link may be down";
 
+/// How long the head is given to travel before the shutter. The daemon answers `robot.look` with
+/// the joints it was sent to; the servos take about this long to arrive.
+const HEAD_SETTLE: Duration = Duration::from_millis(400);
+
 impl Tools {
     // ── looking ──────────────────────────────────────────────────────────────
 
@@ -16,33 +23,41 @@ impl Tools {
     pub async fn observe(&self) -> Output {
         match self.observation().await {
             Some(observation) => Output::ok(format!(
-                "{}{}",
+                "{}{}{}",
                 observation.summary(),
-                self.tof_line(observation.front_m).await
+                self.tof_line(observation.front_m).await,
+                self.map_line().await
             )),
             None => Output::fail(NO_OBSERVATION_TEXT),
         }
     }
 
-    /// What the depth sensor sees, as a line `observe` appends.
-    ///
-    /// Read from the live subscription, so it never waits: the panel's process has been reading
-    /// at 15 Hz since it started, and a tool call that blocked on a frame would make `observe`
-    /// slower than the pose it reports.
+    /// The depth sensor, as a line `observe` appends. Never waits: the subscription has been
+    /// running since the process started.
     async fn tof_line(&self, front_m: Option<f64>) -> String {
-        self.tof.summary(std::time::Duration::ZERO, front_m).await
+        self.tof.summary(Duration::ZERO, front_m).await
     }
 
-    /// The same read, still structured. A page wants numbers to draw with; a model wants the
-    /// sentence. Both come from one gather, so they cannot disagree about the pose.
+    /// The map, as a line `observe` appends — absent when the robot has no `mapd`.
+    async fn map_line(&self) -> String {
+        match self.duck.map() {
+            None => String::new(),
+            Some(map) => map.summary(Duration::ZERO).await,
+        }
+    }
+
+    /// The same read, still structured.
     pub async fn observation(&self) -> Option<Observation> {
         self.warm().await;
         Observation::gather(&self.duck, self.voice().capability())
     }
 
-    /// Just the frame and the pose, for a model that only needs to know where it is.
-    pub async fn where_is(&self) -> Output {
+    /// The pose, in the frame asked for.
+    pub async fn where_is(&self, args: WhereArgs) -> Output {
         self.warm().await;
+        if args.frame.as_deref().is_some_and(|frame| frame != "odom") {
+            return self.where_in_map().await;
+        }
         let Some(observation) = Observation::gather(&self.duck, self.voice().capability()) else {
             return Output::fail("no telemetry yet");
         };
@@ -58,6 +73,25 @@ impl Tools {
         ))
     }
 
+    /// The map frame: survives reboots, and says when the robot does not know where it is.
+    async fn where_in_map(&self) -> Output {
+        let Some(map) = self.duck.map() else {
+            return Output::fail(
+                "this robot has no mapd: there is no map frame, only `odom`".to_owned(),
+            );
+        };
+        match map.position(Duration::from_millis(600)).await {
+            Ok(pose) => Output::ok(format!(
+                "frame map\nx {:+.3}  y {:+.3}  yaw {:+.2} rad ({:+.0}°)",
+                pose.x,
+                pose.y,
+                pose.yaw,
+                pose.yaw.to_degrees()
+            )),
+            Err(why) => Output::fail(why),
+        }
+    }
+
     /// Point the tools at a different camera, or at none.
     pub fn set_eyes(&self, eyes: Option<Arc<dyn Eyeball>>) {
         if let Ok(mut current) = self.eyes.write() {
@@ -70,9 +104,109 @@ impl Tools {
         self.eyes.read().ok().and_then(|eyes| eyes.clone())
     }
 
-    /// One frame from the head camera.
-    pub async fn see(&self) -> Output {
+    /// One frame from the head camera, optionally after aiming the head at a point.
+    /// The head's four joints, straight. `robot.look` aims; this is the joint values themselves.
+    pub async fn head(&self, args: HeadArgs) -> Output {
+        self.warm().await;
+        let wanted = [
+            args.neck_pitch,
+            args.head_pitch,
+            args.head_yaw,
+            args.head_roll,
+        ];
+        if wanted.iter().all(Option::is_none) {
+            return Output::fail(
+                "`head` needs at least one of `neck_pitch`, `head_pitch`, `head_yaw`, `head_roll` (radians)",
+            );
+        }
+        if wanted
+            .iter()
+            .flatten()
+            .any(|angle| !angle.is_finite() || angle.abs() > std::f64::consts::PI)
+        {
+            return Output::fail("head angles are radians, and finite");
+        }
+        // Omitted joints keep where they are: a target of all four absolute angles, not a delta.
+        let mut current = [0.0; 4];
+        if let (Some(state), Some(model)) = (self.duck.state(), self.duck.model()) {
+            for (index, name) in model.head_joints.iter().enumerate() {
+                let slot = match name.as_str() {
+                    "neck_pitch" => 0,
+                    "head_pitch" => 1,
+                    "head_yaw" => 2,
+                    "head_roll" => 3,
+                    _ => continue,
+                };
+                if let Some(angle) = state.head.get(index) {
+                    current[slot] = *angle;
+                }
+            }
+        }
+        let target: Vec<f64> = wanted
+            .iter()
+            .enumerate()
+            .map(|(slot, value)| value.unwrap_or(current[slot]))
+            .collect();
+        let params = HeadParams {
+            neck_pitch: target[0],
+            head_pitch: target[1],
+            head_yaw: target[2],
+            head_roll: target[3],
+            alpha: args.alpha,
+        };
+        match self.duck.head(params) {
+            Ok(()) => Output::ok(format!(
+                "head neck_pitch {:+.2} head_pitch {:+.2} head_yaw {:+.2} head_roll {:+.2} rad",
+                target[0], target[1], target[2], target[3]
+            )),
+            Err(error) => Output::fail(format!("could not move the head: {error}")),
+        }
+    }
+
+    pub async fn see(&self, args: SeeArgs) -> Output {
+        self.warm().await;
         let pose = self.pose_line();
+        let aimed = match (args.x, args.y, args.z) {
+            (None, None, None) => None,
+            (Some(x), Some(y), Some(z)) => {
+                if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+                    return Output::fail("the aim point is not finite");
+                }
+                match self
+                    .duck
+                    .look(LookParams {
+                        x,
+                        y,
+                        z,
+                        neck_pitch: args.neck_pitch.unwrap_or(0.0),
+                    })
+                    .await
+                {
+                    Ok(reached) => {
+                        // The joints are commanded, the servos are not there yet.
+                        tokio::time::sleep(HEAD_SETTLE).await;
+                        Some(format!(
+                            "aimed at {x:+.2}, {y:+.2}, {z:+.2} m{}; ",
+                            if reached.clamped {
+                                " (out of reach: this is the closest gaze)"
+                            } else {
+                                ""
+                            }
+                        ))
+                    }
+                    Err(error) => {
+                        return Output::fail(format!("{pose}could not aim the head: {error}"));
+                    }
+                }
+            }
+            _ => {
+                return Output::fail(
+                    "an aim needs all three of `x`, `y`, `z` (trunk frame, metres; z is above the \
+                     trunk, the floor is about 0.12 m below it)",
+                );
+            }
+        };
+        let pose = format!("{pose}{}", aimed.as_deref().unwrap_or(""));
         match self.eyes() {
             None => Output::fail(format!(
                 "{pose}no camera configured: this process was started without a frame source"
@@ -91,12 +225,56 @@ impl Tools {
     }
 
     fn pose_line(&self) -> String {
-        match self.duck.state() {
-            None => "pose unknown\n".to_owned(),
-            Some(state) => format!(
-                "pose x {:+.2} y {:+.2} yaw {:+.2} rad\n",
-                state.odom.position[0], state.odom.position[1], state.odom.yaw
-            ),
-        }
+        let Ok(state) = self.duck.state().ok_or(()) else {
+            return "pose unknown\n".to_owned();
+        };
+        let age = self
+            .duck
+            .frame_age()
+            .map(|age| format!("{} ms", age.as_millis()))
+            .unwrap_or_else(|| "?".to_owned());
+        format!(
+            "pose x {:+.2} y {:+.2} yaw {:+.2} rad, robot t {:.1} s, frame {age} old\n",
+            state.odom.position[0], state.odom.position[1], state.odom.yaw, state.t
+        )
     }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct SeeArgs {
+    /// Where to look, trunk frame: metres forward of the trunk origin. Omit all three to
+    /// photograph wherever the head already points.
+    pub x: Option<f64>,
+    /// Metres to the duck's left.
+    pub y: Option<f64>,
+    /// Metres above the trunk origin. The floor is about 0.12 m below it.
+    pub z: Option<f64>,
+    /// Extra neck pitch, radians. Omitted is level.
+    pub neck_pitch: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct HeadArgs {
+    /// Neck pitch, radians. Omitted keeps the joint where it is.
+    pub neck_pitch: Option<f64>,
+    /// Head pitch, radians.
+    pub head_pitch: Option<f64>,
+    /// Head yaw, radians.
+    pub head_yaw: Option<f64>,
+    /// Head roll, radians.
+    pub head_roll: Option<f64>,
+    /// How fast to arrive, 0..1. Omitted uses the daemon's shared rate.
+    pub alpha: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct WhereArgs {
+    /// `odom` (default) or `map`. The map frame survives reboots but needs `mapd`.
+    pub frame: Option<String>,
 }

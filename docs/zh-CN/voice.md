@@ -75,9 +75,9 @@ vllm serve Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice \
 
 ## 板载推理
 
-RK3566 的 NPU 在社区 Armbian 上没有运行时（无 `librknnrt.so`）；`sherpa-onnx` 有 rk3566 的
-流式 ASR 模型（zipformer small，约 58 MB），TTS 只有 CPU 版（RTF 0.5–1.5，与 50 Hz 控制环争核）。
-部署方式是把 ASR/TTS 放在有 GPU 的机器上，板子只发 HTTP。
+板载推理需要 RK3566 的 NPU 运行时（`librknnrt.so`）；`sherpa-onnx` 有 rk3566 的流式 ASR 模型
+（zipformer small，约 58 MB），TTS 只有 CPU 版（RTF 0.5–1.5，与 50 Hz 控制环争核）。有 GPU 在
+网络上时，ASR/TTS 放在那台机器上，板子只发 HTTP。
 
 ## 实测
 

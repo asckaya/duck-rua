@@ -21,6 +21,9 @@ pub enum Stop {
     Timeout,
     /// `robot.do`-style intents are refused until the policy reports itself homed.
     NotHomed,
+    /// Policies are switched off on this robot (`[policy] enabled = false`): there is no gait to
+    /// engage, and waiting for one is waiting for something that will not happen.
+    Disabled,
     /// `robot.policies` has not answered yet, so nobody knows whether it is homed. Fails closed
     /// like [`Stop::NotHomed`], but says something different: not "it is getting up", just
     /// "ask again in a second". Conflating the two told a model to wait out a rise that had
@@ -65,6 +68,7 @@ impl Stop {
             Self::Reached => "reached",
             Self::Timeout => "timeout",
             Self::NotHomed => "not_homed",
+            Self::Disabled => "disabled",
             Self::Unknown => "unknown",
             Self::Fallen => "fallen",
             Self::Yielded => "yielded",
@@ -84,7 +88,13 @@ impl Stop {
             Self::Reached => "Arrived. Continue with the next step.",
             Self::Timeout => "Did not arrive in time. Try a nearer target, or observe first.",
             Self::NotHomed => {
-                "The robot is still getting up after a policy load. Wait a second and retry."
+                "The policy is not driving yet: either it is still rising after a load, or nothing \
+                 has started it. Wait a second; if it stays not homed, `settle wake` starts it."
+            }
+            Self::Disabled => {
+                "Policies are switched off in this robot's configuration, so nothing will drive it.\
+                 `settle wake` powers it and parks it at home, but walking needs `[policy] enabled` \
+                 in robotd.toml and a reboot."
             }
             Self::Unknown => {
                 "robotd has not answered what policy it is running. Wait a second and observe again."
@@ -181,6 +191,9 @@ pub struct Facts<'a> {
     pub state: &'a RobotState,
     /// `Some(true)` only when `robot.policies` said so. `None` is "not asked yet", not "homed".
     pub homed: Option<bool>,
+    /// `robot.policies`'s `enabled`: whether policies are loaded at all. `None` until the daemon
+    /// answers, which is not "off".
+    pub enabled: Option<bool>,
     /// Pack voltage, if `robot.health` has answered once.
     pub pack_volts: Option<f64>,
     /// Nearest thing in front, metres. `None` when nothing measured it.
@@ -206,6 +219,7 @@ impl<'a> Facts<'a> {
         Self {
             state,
             homed: None,
+            enabled: None,
             pack_volts: None,
             front_m: None,
             pad_holding: false,
@@ -244,6 +258,11 @@ impl Guard {
         }
         if self.yield_to_others && facts.other_driver {
             return Some(Stop::Taken);
+        }
+        // Before the homed test: a robot with no policies at all is not "rising", and the
+        // `not_homed` hint would send the model off to wait for something that never starts.
+        if facts.enabled == Some(false) {
+            return Some(Stop::Disabled);
         }
         match facts.homed {
             Some(true) => {}
@@ -460,6 +479,48 @@ mod tests {
             Guard::default().check(&facts, forward()),
             Some(Stop::NotHomed)
         );
+    }
+
+    #[test]
+    fn policies_switched_off_are_refused_as_such_not_as_a_rise() {
+        // `[policy] enabled = false` is a bench configuration, not a robot mid-rise. The two
+        // need different sentences: one says wait, the other says there is nothing to wait for.
+        let st = state();
+        let facts = Facts {
+            homed: Some(false),
+            enabled: Some(false),
+            ..Facts::new(&st)
+        };
+        assert_eq!(
+            Guard::default().check(&facts, forward()),
+            Some(Stop::Disabled)
+        );
+    }
+
+    #[test]
+    fn a_person_on_the_pad_outranks_policies_being_off() {
+        let st = state();
+        let facts = Facts {
+            homed: Some(false),
+            enabled: Some(false),
+            pad_holding: true,
+            ..Facts::new(&st)
+        };
+        assert_eq!(
+            Guard::default().check(&facts, forward()),
+            Some(Stop::Yielded)
+        );
+    }
+
+    #[test]
+    fn an_unanswered_policy_question_is_not_policies_off() {
+        let st = state();
+        let facts = Facts {
+            homed: Some(true),
+            enabled: None,
+            ..Facts::new(&st)
+        };
+        assert_eq!(Guard::default().check(&facts, forward()), None);
     }
 
     #[test]

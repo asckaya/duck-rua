@@ -1,6 +1,6 @@
 [package]
 name = "agentd-mcp"
-description = "The ten tools, and the ways to reach them: MCP and an LLM loop"
+description = "The tool catalog and dispatcher, and the ways to reach them: MCP, HTTP, an LLM loop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -176,7 +176,7 @@ async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
     assert!(
         asked[0]["tools"]
             .as_array()
-            .is_some_and(|tools| tools.len() == 19),
+            .is_some_and(|tools| tools.len() == 22),
         "the model must be offered the whole catalog: {:?}",
         asked[0]["tools"].as_array().map(Vec::len)
     );

@@ -7,8 +7,11 @@
 ——50 Hz 控制环、ONNX 策略、安全包络、摔倒检测、里程计、整个 IPC 面——都是真鸭子上跑的那份代码。
 
 ```
-cargo xtask sim setup    # sim/.venv + 守护进程
-cargo xtask sim up       # 身体 + robotd
+git submodule update --init          # 两个官方仓库，按 pin 检出
+cargo xtask sim setup                # sim/.venv + 守护进程（vendor/microduck）
+cargo xtask sim up                   # 身体 + robotd + tofd + mapd
+cargo xtask sim e2e                  # 对着已启动的栈跑完整 tool 面
+cargo xtask sim ctl robot do sit_toggle   # 官方 robotctl，指向这个栈
 cargo run -p agentd -- observe
 ```
 
@@ -21,14 +24,15 @@ cargo run -p agentd -- observe
 | `microduck_sim/tof.py` | 8×8 深度阵列当作高度场，画到渲染帧上 |
 | `microduck_sim/__init__.py` | 来处，以及那一处新增 |
 
-从 `pollen-robotics/microduck` 的 commit `1bedd432d0f54411a4a6cfce4891abd6403582e2`、
-`training/microduck_rl/src/mjlab_microduck/sim/` 取来。**代码是 Apache-2.0**，按仓库 `LICENSE` 的条款
+从 `pollen-robotics/microduck_rl` 的 `src/mjlab_microduck/sim/` 取来（子模块
+`vendor/microduck_rl` 钉的就是这棵树，可以直接 diff 它）。**代码是 Apache-2.0**，按仓库 `LICENSE` 的条款
 放在这里。机器人描述——网格、MJCF、执行器参数、上游 `.../src/mjlab_microduck/robot/` 里的 25 MB STL
-——上游 `pyproject.toml` 标的是 **CC-BY-NC-SA-4.0**，所以*不*复制进来。把 `MICRODUCK_RL` 指向一个
-microduck checkout，身体自己会去找；许可只对那个 checkout 生效。
+——上游 `pyproject.toml` 标的是 **CC-BY-NC-SA-4.0**，所以*不*复制进来。两者都是 `vendor/` 下的子模块
+——`vendor/microduck`（守护进程）与 `vendor/microduck_rl`（模型与训练树）——pin 是本仓库历史里的一行，
+许可只对子模块里的文件生效。
 
 ```sh
-export MICRODUCK_RL=~/microduck/training/microduck_rl
+export MICRODUCK_RL=$PWD/vendor/microduck_rl
 ```
 
 或者用 `MICRODUCK_SCENES=<...>/src/mjlab_microduck/robot/microduck` 直接点名目录。这两个变量是加载器

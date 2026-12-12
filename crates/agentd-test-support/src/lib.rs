@@ -29,6 +29,11 @@ const TICK: Duration = Duration::from_millis(20);
 #[derive(Debug, Clone)]
 pub struct FakeOptions {
     pub homed: bool,
+    /// The `[policy] enabled` bit: false is a duck that no `robot.do` will drive.
+    pub enabled: bool,
+    pub sitting: bool,
+    /// A policy change that failed, as `robot.policies` would report it.
+    pub change_error: Option<String>,
     pub fallen: bool,
     pub pack_volts: f64,
     /// Start with `autonomous` on, as a duck that boots into its own program does.
@@ -57,6 +62,9 @@ impl Default for FakeOptions {
     fn default() -> Self {
         Self {
             homed: true,
+            enabled: true,
+            sitting: false,
+            change_error: None,
             fallen: false,
             pack_volts: 7.6,
             autonomous: false,
@@ -130,6 +138,23 @@ impl Control {
         self.sim.lock().unwrap().pad = holding;
     }
 
+    pub fn set_enabled(&self, enabled: bool) {
+        self.sim.lock().unwrap().enabled = enabled;
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.sim.lock().unwrap().enabled
+    }
+
+    /// Every skill the client ran since the fake started, with its command.
+    pub fn dos(&self) -> Vec<(String, Option<[f64; 3]>)> {
+        self.sim.lock().unwrap().dos.clone()
+    }
+
+    pub fn heads(&self) -> Vec<duck_ipc_proto::HeadParams> {
+        self.sim.lock().unwrap().heads.clone()
+    }
+
     /// The duck is switched to its own program, the way an NFC tag or the app does it.
     pub fn set_autonomous(&self, active: bool) {
         self.sim.lock().unwrap().autonomous = active;
@@ -178,6 +203,13 @@ struct Sim {
     limited_by: Vec<String>,
     fallen: bool,
     homed: bool,
+    enabled: bool,
+    sitting: bool,
+    /// Every `robot.do`, with the command it carried, in the order they arrived.
+    dos: Vec<(String, Option<[f64; 3]>)>,
+    /// Every `robot.head` target, in order.
+    heads: Vec<duck_ipc_proto::HeadParams>,
+    change_error: Option<String>,
     volts: f64,
     pad: bool,
     /// `RobotState::autonomous`: the duck is obeying `autod` rather than a remote.
@@ -207,6 +239,11 @@ impl Sim {
             limited_by: Vec::new(),
             fallen: options.fallen,
             homed: options.homed,
+            enabled: options.enabled,
+            sitting: options.sitting,
+            dos: Vec::new(),
+            heads: Vec::new(),
+            change_error: options.change_error.clone(),
             volts: options.pack_volts,
             pad: false,
             autonomous: options.autonomous,
@@ -321,11 +358,12 @@ impl Sim {
     fn policies(&self) -> PoliciesResult {
         serde_json::from_value(json!({
             "mode": "walk",
-            "enabled": true,
+            "enabled": self.enabled,
             "slots": [],
+            "change_error": self.change_error,
             "skills": self.skills,
             "homed": self.homed,
-            "sitting": false,
+            "sitting": self.sitting,
         }))
         .expect("fake policies")
     }
@@ -590,7 +628,10 @@ where
                             sim.cmd_at = Some(Instant::now());
                             Ok(Value::Null)
                         }
-                        Call::RobotHead(_) => Ok(Value::Null),
+                        Call::RobotHead(params) => {
+                            sim.heads.push(params);
+                            Ok(Value::Null)
+                        }
                         Call::RobotLook(params) => Ok(serde_json::to_value(
                             duck_ipc_proto::LookResult {
                                 head: duck_ipc_proto::HeadParams {
@@ -602,13 +643,24 @@ where
                             },
                         ).unwrap()),
                         Call::RobotDo(params) => {
-                            if sim.skills.contains(&params.skill) || sim.built_in.contains(&params.skill) {
-                                Ok(json!({ "accepted": true }))
-                            } else {
+                            let built_in = sim.built_in.contains(&params.skill);
+                            if !sim.skills.contains(&params.skill) && !built_in {
                                 Err(duck_ipc_proto::Error::new(
                                     -32602,
                                     format!("unknown skill {:?}", params.skill),
                                 ))
+                            } else if !sim.enabled && !built_in {
+                                Ok(json!({
+                                    "accepted": false,
+                                    "reason": "the policy is not driving",
+                                }))
+                            } else {
+                                if params.skill == "sit_toggle" {
+                                    sim.sitting = !sim.sitting;
+                                    sim.homed = !sim.sitting;
+                                }
+                                sim.dos.push((params.skill.clone(), params.command));
+                                Ok(json!({ "accepted": true }))
                             }
                         }
                         Call::RobotSound(_) => Ok(Value::Null),
@@ -623,7 +675,41 @@ where
                                 ))
                             }
                         }
-                        Call::RobotInit | Call::RobotRest | Call::RobotRelax => Ok(Value::Null),
+                        Call::RobotEnable(params) => {
+                            sim.enabled = params.on;
+                            Ok(json!({ "accepted": true }))
+                        }
+                        Call::RobotInit => {
+                            sim.homed = true;
+                            Ok(Value::Null)
+                        }
+                        Call::RobotRest => {
+                            // The seat `robot.rest` leaves: only `sit_toggle` ends it.
+                            sim.sitting = true;
+                            sim.enabled = false;
+                            sim.homed = false;
+                            Ok(Value::Null)
+                        }
+                        Call::RobotRelax => {
+                            sim.enabled = false;
+                            Ok(Value::Null)
+                        }
+                        Call::RobotRebootMotors(_) => {
+                            // The servos come back up when someone asks, not mid-reboot.
+                            sim.enabled = false;
+                            Ok(json!({ "accepted": true }))
+                        }
+                        Call::RobotVolume => Ok(json!({ "volume": 55, "applies": true })),
+                        Call::RobotSetVolume(params) => {
+                            Ok(json!({ "volume": params.volume, "applies": true }))
+                        }
+                        Call::RobotChoralePieces => Ok(json!({
+                            "pieces": [
+                                { "piece": 1, "name": "Samba", "downloaded": false, "parts": ["lead"] },
+                                { "piece": 130, "name": "Twinkle", "downloaded": true, "parts": ["lead", "bass"] },
+                            ],
+                        })),
+                        Call::RobotLaserTrack(_) => Ok(json!({ "accepted": true })),
                         Call::RobotPose(_) | Call::RobotMouth(_) | Call::RobotFlashlight(_) => {
                             Ok(Value::Null)
                         }

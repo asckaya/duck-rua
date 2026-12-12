@@ -68,6 +68,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentd-fake"
+version = "0.1.0"
+dependencies = [
+ "agentd-test-support",
+ "clap",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "agentd-mcp"
 version = "0.1.0"
 dependencies = [

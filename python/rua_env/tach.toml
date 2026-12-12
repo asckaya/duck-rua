@@ -1,0 +1,29 @@
+# Module boundaries: transports know nothing of ducks, envs know nothing of pools, and the package
+# root only re-exports. `tach check` fails on an import that breaks the graph.
+source_roots = ["src"]
+exclude = ["tests", ".venv"]
+
+[[modules]]
+path = "rua_env.models"
+
+[[modules]]
+path = "rua_env.transport"
+
+[[modules]]
+path = "rua_env.duck"
+depends_on = ["rua_env.models", "rua_env.transport"]
+
+[[modules]]
+path = "rua_env.farm"
+
+[[modules]]
+path = "rua_env.env"
+depends_on = ["rua_env.duck", "rua_env.farm", "rua_env.models"]
+
+[[modules]]
+path = "rua_env.pool"
+depends_on = ["rua_env.env", "rua_env.models"]
+
+[[modules]]
+path = "rua_env"
+depends_on = ["rua_env.duck", "rua_env.env", "rua_env.farm", "rua_env.pool", "rua_env.models"]

@@ -12,3 +12,7 @@
 .cache/
 # The two official repositories are submodules under `vendor/`: the pins are commits in this
 # repository's history, and the CC-BY-NC-SA meshes never enter it.
+
+# Python bytecode from a local run, never a deliverable.
+__pycache__/
+*.py[cod]

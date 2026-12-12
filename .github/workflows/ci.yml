@@ -68,6 +68,20 @@ jobs:
           file target/aarch64-unknown-linux-musl/release/agentd
           file target/aarch64-unknown-linux-musl/release/agentd | grep -q 'statically linked'
 
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: astral-sh/setup-uv@v6
+      - run: cargo build -p agentd --features mcp && cargo build -p agentd-fake
+      - run: cd python/rua_env && uv sync --extra dev
+      - run: cd python/rua_env && uv run ruff check . && uv run ruff format --check .
+      - run: cd python/rua_env && uv run tach check
+      - run: cd python/rua_env && uv run pytest
+
   web:
     runs-on: ubuntu-latest
     steps:

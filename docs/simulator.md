@@ -152,6 +152,25 @@ the same user can still connect, and `--tof $STATE/tofd.sock` is enough.
 | 7902 | the body: third-person RGB 480×270 (9-byte header: length/width/height/channels, 10 Hz) |
 | 8080 | `mediad`'s console and `/frame` |
 
+## Training: many fake ducks
+
+An RL loop needs episodes, and MuJoCo is the wrong shape for a thousand of them: one body is one
+core at real time. The level-1 fake is a process for that:
+
+```sh
+cargo run -p agentd-fake -- --dir /tmp/ducks --instances 16 --speed 5
+# <dir>/<n>/duck.sock, <dir>/<n>/map.sock, <dir>/manifest.json
+```
+
+Each instance is an independent world — pose, jobs, map, seat — with the real wire protocol and a
+fake `mapd` beside it. `--speed 5` gives five simulated seconds per wall-clock second; a plant with
+no physics cannot get time wrong, but the motion controller is tuned for 20 ms ticks, so speeds
+above about five make `step`/`goto` hunt instead of stopping. Use them for `observe`-heavy work,
+not for walking.
+
+`python/rua_env` wraps this: `DuckEnv` for one episode, `EnvPool` for sixteen at once, `Task` for
+the reward predicate. Training runs on the fake; MuJoCo (`sim up`) is what evaluation runs on.
+
 `sim up` waits for `/frame` to answer with a PNG before it says the stack is up (30 s at most), and
 `see` retries a `503` once a beat later: a camera daemon that just started is between frames, not
 broken. A camera that is really down still gets the same sentence, 400 ms later.

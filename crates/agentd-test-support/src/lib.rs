@@ -56,6 +56,13 @@ pub struct FakeOptions {
     /// Names `robot.do` answers to that are not in the table, the way the daemon drives
     /// `sit_toggle` itself. `robot.policies` does not list these; `robot.skills` does.
     pub built_in: Vec<String>,
+    /// How much simulated time one wall-clock tick buys. `1.0` is real time; `20.0` is a training
+    /// episode that walks a metre in a twentieth of the wall clock.
+    ///
+    /// A plant with no physics has nothing to get wrong when time is compressed: the unicycle
+    /// integrates exactly, and a job that measures simulated seconds finishes sooner without
+    /// behaving differently. It is not a claim that a real duck can be sped up.
+    pub speed: f64,
 }
 
 impl Default for FakeOptions {
@@ -72,6 +79,7 @@ impl Default for FakeOptions {
             recording: false,
             gait_floor: None,
             built_in: Vec::new(),
+            speed: 1.0,
             skills: vec![
                 // The list a duck in the field answers to. `sit_toggle`, `stand_up` and
                 // `ground_pick` are names that only look plausible; a fake that agreed with them
@@ -221,6 +229,8 @@ struct Sim {
     recording: bool,
     /// Below this twist the gait does not walk slowly, it stands still. `None` is the ideal plant.
     gait_floor: Option<f64>,
+    /// Simulated seconds bought by one wall-clock tick; see [`FakeOptions::speed`].
+    speed: f64,
     source: Option<String>,
     client: Option<String>,
     skills: Vec<String>,
@@ -251,6 +261,7 @@ impl Sim {
             recorded: Vec::new(),
             recording: false,
             gait_floor: options.gait_floor,
+            speed: options.speed.max(f64::MIN_POSITIVE),
             source: None,
             client: None,
             skills: options.skills.clone(),
@@ -537,7 +548,10 @@ where
             _ = ticker.tick() => {
                 let frame = {
                     let mut sim = sim.lock().unwrap();
-                    sim.step(TICK.as_secs_f64());
+                    // Simulated seconds per tick, so `speed` compresses an episode without
+                    // changing what the plant does.
+                    let dt = TICK.as_secs_f64() * sim.speed;
+                    sim.step(dt);
                     // Muted daemons keep the socket and keep answering calls, and publish
                     // nothing: the state of the world is "unknown", not "still".
                     match streaming_hz.filter(|_| !mute.load(std::sync::atomic::Ordering::Acquire)) {

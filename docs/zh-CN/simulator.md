@@ -145,6 +145,25 @@ python3 -c 'import socket,json;s=socket.create_connection(("127.0.0.1",7801));s.
 | 7902 | body：第三人称 RGB 480×270（9 字节头：长度/宽/高/通道，10 Hz） |
 | 8080 | `mediad` 控制台与 `/frame` |
 
+## 训练：很多只假鸭
+
+RL 要的是 episode，MuJoCo 一个机体占一个核、还是实时——不适合上千条。L1 假鸭天生就是个进程：
+
+```sh
+cargo run -p agentd-fake -- --dir /tmp/ducks --instances 16 --speed 5
+# <dir>/<n>/duck.sock、<dir>/<n>/map.sock、<dir>/manifest.json
+```
+
+每个实例是独立世界——位姿、job、地图、坐姿——走真协议，旁边配一个假 `mapd`。`--speed 5`
+表示每墙钟秒 5 仿真秒；没有物理的植物不会把时间搞错，但运动控制器是按 20 ms 节拍整定的，
+超过 5 左右 `step`/`goto` 会来回找点而不是停住。高倍速留给 `observe` 密集的场景，不要拿来走路。
+
+`python/rua_env` 就是这层的封装：`DuckEnv` 一条 episode，`EnvPool` 十六条并发，`Task` 给奖励谓词。
+训练跑假鸭，MuJoCo（`sim up`）跑评测。
+
+`sim up` 会等 `/frame` 返回一张 PNG 才说栈起来了（最多 30 s），`see` 遇到 `503` 会隔一拍重试一次：
+刚启动的相机守护进程只是还没出帧，不是坏了。真坏了的相机依旧得到同一句话，晚 400 ms 而已。
+
 ## 平台
 
 | | macOS | Linux |

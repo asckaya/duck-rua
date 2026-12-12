@@ -7,8 +7,8 @@ control loop, the ONNX policies, the safety envelope, fall detection, odometry, 
 surface — is the code that runs on a real duck.
 
 ```
-scripts/sim.sh setup    # sim/.venv + the daemons
-scripts/sim.sh up       # body + robotd
+cargo xtask sim setup    # sim/.venv + the daemons
+cargo xtask sim up       # body + robotd
 cargo run -p agentd -- observe
 ```
 
@@ -33,7 +33,7 @@ export MICRODUCK_RL=~/microduck/training/microduck_rl
 ```
 
 or `MICRODUCK_SCENES=<...>/src/mjlab_microduck/robot/microduck` to name the directory directly.
-Those two variables are this loader's own, for running the body by hand; `scripts/sim.sh` sets them
+Those two variables are this loader's own, for running the body by hand; `cargo xtask sim` sets them
 from `sim/config.toml` and reads no environment itself.
 
 ## The one addition: `View`
@@ -53,17 +53,17 @@ UYVY 640×360.
 | port | who |
 | --- | --- |
 | 7801 | the body's servo-state socket (`robotd --sim` connects here) |
-| 7901 | head camera frames, UYVY (opt-in: `--set camera=true` in `scripts/sim.sh`, or `--cameras a` here) |
-| 7902 | third-person view frames, RGB (opt-in: `--set media=true` in `scripts/sim.sh`, or `--view-port` here) |
+| 7901 | head camera frames, UYVY (opt-in: `--set camera=true` in `cargo xtask sim`, or `--cameras a` here) |
+| 7902 | third-person view frames, RGB (opt-in: `--set media=true` in `cargo xtask sim`, or `--view-port` here) |
 | 8080 | `mediad`'s web console and `/frame` PNG |
 
 ## Linux and macOS
 
 Both work. The differences are the ones you would guess:
 
-* **Viewer.** `scripts/sim.sh --set view=true up` opens the MuJoCo window. On macOS the viewer must own the main thread,
+* **Viewer.** `cargo xtask sim --set view=true up` opens the MuJoCo window. On macOS the viewer must own the main thread,
   which is what `mjpython` is for; under plain `python` MuJoCo raises, catches, and runs headless —
-  which looks exactly like "the window did not open". `sim.sh` picks `mjpython` when it is there.
+  which looks exactly like "the window did not open". `cargo xtask sim` picks `mjpython` when it is there.
   On Linux the normal interpreter is enough.
 * **GStreamer.** Only `mediad` needs it, and only for the head camera in the panel. macOS:
   `brew install gstreamer libnice-gstreamer` (two formulas; Homebrew's `gstreamer` does not depend
@@ -72,6 +72,6 @@ Both work. The differences are the ones you would guess:
   plugins and takes minutes; `mediad` is fine, it is just counting.
 * **The two upstream build bugs.** At the pinned commit `configd` does not compile on Darwin
   (`libc::CLOCK_BOOTTIME`), and `robotctl` does not compile anywhere (a `SkillDef` is built without
-  `phase_end`/`phase_period`). Neither is between the agent and the robot, so `sim.sh setup` builds
+  `phase_end`/`phase_period`). Neither is between the agent and the robot, so `cargo xtask sim setup` builds
   `robotd` and `mediad` and leaves them alone. On Linux, `daemon/microduck-feetech-src/scripts/duck-sim`
   builds everything and is the fuller tool.

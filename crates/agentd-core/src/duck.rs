@@ -201,7 +201,7 @@ where
 
 /// Wait for the socket to end, then put it back.
 ///
-/// `robotd` restarts on a deploy, a crash, or `sim.sh down && up`. Every reader holds a
+/// `robotd` restarts on a deploy, a crash, or `cargo xtask sim down && up`. Every reader holds a
 /// `Receiver` on channels that survive the link, so a reconnect is invisible above this file:
 /// the next frame arrives in the same place.
 fn supervise(inner: std::sync::Weak<Inner>, path: std::path::PathBuf) {

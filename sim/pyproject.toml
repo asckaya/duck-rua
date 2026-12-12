@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dependencies = ["mujoco>=3.3", "numpy>=2.0", "onnxruntime>=1.20"]
 
 [tool.uv]
-# An environment, not a package. Nothing imports `microduck_sim` from site-packages: `sim.sh` runs
+# An environment, not a package. Nothing imports `microduck_sim` from site-packages: `cargo xtask sim` runs
 # it as `-m microduck_sim.body_server` with `PYTHONPATH=sim`, so an editable install would only add
 # a `.pth` file for the next person to wonder about.
 package = false

@@ -53,7 +53,7 @@ scripts/try.sh down
 ```sh
 cargo test --workspace --all-features
 scripts/demo.sh
-scripts/sim.sh setup && scripts/try.sh
+cargo xtask sim setup && scripts/try.sh
 ```
 
 给板子：
@@ -96,7 +96,7 @@ web/                        面板源码（React + TS + Vite）
 sim/                        MuJoCo body 源码 + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       协议（从上游按 sha 导出，随仓库提交）
 vendor/microduck            submodule：上游 checkout，只在 `just sync-proto` 时用
-scripts/                    sim.sh / try.sh / deploy.sh / demo.sh / sync-proto.sh / fake-*.py
+scripts/                    cargo xtask sim / try.sh / deploy.sh / demo.sh / sync-proto.sh / fake-*.py
 deploy/                     systemd unit、MCP 客户端配置
 docs/                       上面的表
 ```

@@ -148,7 +148,7 @@ scripts/wake-test.sh --model ~/agentd/models/kws --keywords ~/agentd/models/kws/
 在仿真器上跑（安全：它真的会走）：
 
 ```sh
-S=$(scripts/sim.sh get state)
+S=$(cargo xtask sim get state)
 scripts/wake-test.sh --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
     --socket "$S/duck.sock" --tof "$S/tofd.sock"
 ```

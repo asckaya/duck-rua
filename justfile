@@ -81,7 +81,7 @@ demo:
 
 # MuJoCo body + robotd --sim. `just sim setup` first.
 sim mode="up":
-    scripts/sim.sh {{mode}}
+    cargo xtask sim {{mode}}
 
 # The whole thing: simulation, both pictures, the panel, and fake models if no key is configured.
 try mode="":

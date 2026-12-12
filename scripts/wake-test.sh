@@ -61,7 +61,7 @@ done
 # passes with paths nobody runs is a test of nothing.
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/agentd/agentd.toml"
 setting() {
-    # `section.key` from the TOML, or nothing. Same subset `sim.sh` reads, for the same reason:
+    # `section.key` from the TOML, or nothing. Same subset `cargo xtask sim` reads, for the same reason:
     # this has to run before anything that could parse TOML properly is installed.
     [ -f "$settings" ] || return 0
     awk -v want="$1" '

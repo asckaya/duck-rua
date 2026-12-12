@@ -6,10 +6,10 @@
 鸭子身体：真物理、真 policy。
 
 ```sh
-scripts/sim.sh setup      # 一次：sim/.venv（uv sync）+ 编译 robotd / mediad
-scripts/sim.sh up         # body + robotd --sim（+ 相机 / 视角）
-scripts/sim.sh status
-scripts/sim.sh down
+cargo xtask sim setup      # 一次：sim/.venv（uv sync）+ 编译 robotd / mediad
+cargo xtask sim up         # body + robotd --sim（+ 相机 / 视角）
+cargo xtask sim status
+cargo xtask sim down
 
 ./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock observe
 ./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock walk --vx 0.15 --seconds 4
@@ -43,20 +43,20 @@ latency_ms = 45
 scale = 0.94
 ```
 
-`scripts/sim.sh config` 打印这个 shell 真正解析出来的值。三个入口，没有第四个：
+`cargo xtask sim config` 打印这个 shell 真正解析出来的值。三个入口，没有第四个：
 
 ```sh
-./scripts/sim.sh up                                   # 这份文件
-./scripts/sim.sh --set media=true --set camera=true up # 改一个键，为这一次
-./scripts/sim.sh -c /tmp/other.toml up                 # 换一份文件
+cargo xtask sim up                                   # 这份文件
+cargo xtask sim --set media=true --set camera=true up # 改一个键，为这一次
+cargo xtask sim -c /tmp/other.toml up                 # 换一份文件
 ```
 
 **不读任何环境变量。** 一个栈只由这份文件加上命令行给的 `--set` / `-c` 决定，两者走同一个
 `assign`。未知键、非法布尔值、非法模式、缺键都是错误。读取用 awk，不依赖 `tomllib`：脚本在
 `sim/.venv` 存在之前就要跑。
 
-`scripts/sim.sh get mode|ports.view|state|...` 吐单个值，给别的脚本（`scripts/try.sh`）用；
-`scripts/sim.sh env` 吐 agent 需要的两个导出。
+`cargo xtask sim get mode|ports.view|state|...` 吐单个值，给别的脚本（`scripts/try.sh`）用；
+`cargo xtask sim env` 吐 agent 需要的两个导出。
 
 ## 三级
 
@@ -76,12 +76,12 @@ L1 的假 daemon 与生产共用同一个 `Duck`；`FakeOptions::gait_floor` 可
 负载下垂。模型看到的仍是 `pose`、`volts`、`frame_age_ms`，只是它们开始像真的。
 
 ```sh
-./scripts/sim.sh --set mode=fidelity --set camera=true --set media=true up
-./scripts/sim.sh --set fidelity.scale=0.9 --set fidelity.latency_ms=60 up
+cargo xtask sim --set mode=fidelity --set camera=true --set media=true up
+cargo xtask sim --set fidelity.scale=0.9 --set fidelity.latency_ms=60 up
 python3 -m unittest discover -s sim -p 'test_*.py'   # 代理自身的 8 个测试
 ```
 
-`scripts/try.sh` 自己不猜 socket：它调 `sim.sh env` 取 `SOCK` 与 `TOF`。
+`scripts/try.sh` 自己不猜 socket：它调 `cargo xtask sim env` 取 `SOCK` 与 `TOF`。
 
 相机降质在设置里（`[camera] degrade = true`：模糊、噪点、更重的 JPEG），逼近板载相机的成像。
 `scripts/try.sh` 写的就是这份设置。
@@ -98,7 +98,7 @@ python3 -m unittest discover -s sim -p 'test_*.py'   # 代理自身的 8 个测�
 
 ```
 scripts/demo.sh                    # L1
-scripts/sim.sh up && scripts/try.sh # L2 + 面板
+cargo xtask sim up && scripts/try.sh # L2 + 面板
 ```
 
 ## 量死区
@@ -106,7 +106,7 @@ scripts/sim.sh up && scripts/try.sh # L2 + 面板
 步态区间见 [`contracts.md`](contracts.md)。复核方法：
 
 ```sh
-scripts/sim.sh up
+cargo xtask sim up
 ./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock walk --vx 0.15 --seconds 4
 python3 -c 'import socket,json;s=socket.create_connection(("127.0.0.1",7801));s.sendall(b"{\"op\":\"hello\",\"protocol\":1,\"joints\":15}\n");s.sendall(b"{\"op\":\"read\"}\n");print(json.loads(s.makefile().readline())["trunk"])'
 ```
@@ -116,7 +116,7 @@ python3 -c 'import socket,json;s=socket.create_connection(("127.0.0.1",7801));s.
 
 ## 深度
 
-`tofd` 也在这个栈里，`sim.sh setup` 建它（`cargo build -p tof`，包名是 `tof`，产物叫 `tofd`），
+`tofd` 也在这个栈里，`cargo xtask sim setup` 建它（`cargo build -p tof`，包名是 `tof`，产物叫 `tofd`），
 `up` 把它挂在 `$STATE/tofd.sock` 上：
 
 ```sh
@@ -158,5 +158,5 @@ CC-BY-NC-SA-4.0，不在仓库内；`sim/config.toml` 的 `repo =` 指向上游 
 
 仿真里的 `robot.rest` 会让鸭子坐下并 limp，之后 `robot.init`（= `settle wake`）只把它标成
 `homed=yes`，但停在 `policy=held` / `sitting=yes`，`sit_toggle` 也不动 —— 之后所有移动工具都
-只会得到 `not_homed` 或 1 mm 的位移。想继续用就把栈重启一遍（`scripts/sim.sh down && up`）。
+只会得到 `not_homed` 或 1 mm 的位移。想继续用就把栈重启一遍（`cargo xtask sim down && up`）。
 真机没有验证过是否同样如此，先按"仿真侧的限制"记着。

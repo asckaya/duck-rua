@@ -1,7 +1,7 @@
-# Everything a stack needs: paths, ports, scene, cameras. `scripts/sim.sh config` prints what this
+# Everything a stack needs: paths, ports, scene, cameras. `cargo xtask sim config` prints what this
 # resolves to.
 #
-# A one-off change goes on the command line: `scripts/sim.sh --set media=true up`; a different
+# A one-off change goes on the command line: `cargo xtask sim --set media=true up`; a different
 # configuration is a different file: `-c FILE`. No environment variable is read — a stack is this
 # file plus the arguments you typed, and there is no third place for a value to hide.
 # A missing key is an error, not a default: an invisible default is a setting nobody knows about.

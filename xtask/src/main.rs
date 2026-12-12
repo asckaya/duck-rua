@@ -7,6 +7,8 @@ use anyhow::Result;
 use clap::Parser;
 
 mod docs;
+mod process;
+mod sim;
 
 #[derive(Parser)]
 #[command(
@@ -16,12 +18,24 @@ mod docs;
 enum Task {
     /// Documentation hygiene: links, anchors, reachability from the indexes.
     Docs,
+    /// One duck, simulated: MuJoCo on one side, the real `robotd` on the other.
+    Sim(sim::Sim),
 }
 
-fn main() -> Result<()> {
+fn main() {
+    // One line per problem: `anyhow`'s chain is for a stack trace, and this is a command a person
+    // typed.
+    if let Err(error) = run() {
+        eprintln!("{error:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
     let root = repository_root()?;
     match Task::parse() {
         Task::Docs => docs::check(&root),
+        Task::Sim(sim) => sim::run(&root, sim),
     }
 }
 

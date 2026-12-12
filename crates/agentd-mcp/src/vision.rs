@@ -236,7 +236,7 @@ mod http {
         width: u32,
     }
 
-    /// The body server's default view port (`sim.sh` passes `--view-port 7902`).
+    /// The body server's default view port (`cargo xtask sim` passes `--view-port 7902`).
     pub const DEFAULT_VIEW: &str = "127.0.0.1:7902";
 
     /// The largest view frame worth believing, in pixels. The simulator sends 480×270; this is

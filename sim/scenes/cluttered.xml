@@ -5,7 +5,7 @@
        table and a crate, so a walk has something to hit and the head camera has something to
        name.
 
-       `@SCENES@` is replaced with the scene directory at startup (`scripts/sim.sh`): the meshes
+       `@SCENES@` is replaced with the scene directory at startup (`cargo xtask sim`): the meshes
        are not in this repository, and `meshdir` resolves against the top-level file, so it has
        to be a literal path. -->
   <include file="@SCENES@/scene.xml"/>

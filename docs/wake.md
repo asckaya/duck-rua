@@ -162,7 +162,7 @@ through: wake → transcribe → model → tools → answer, requiring that a to
 Against the simulator (safe: it really walks):
 
 ```sh
-S=$(scripts/sim.sh get state)
+S=$(cargo xtask sim get state)
 scripts/wake-test.sh --model /tmp/kws-pc --keywords /tmp/kws-pc/keywords.txt \
     --socket "$S/duck.sock" --tof "$S/tofd.sock"
 ```

@@ -6,10 +6,10 @@ The same agentd, with `--socket` pointed at the simulation, runs against the sim
 simulation side is `robotd --sim` plus a duck's body in MuJoCo: real physics, real policies.
 
 ```sh
-scripts/sim.sh setup      # once: sim/.venv (uv sync) + build robotd / mediad
-scripts/sim.sh up         # body + robotd --sim (+ camera / view)
-scripts/sim.sh status
-scripts/sim.sh down
+cargo xtask sim setup      # once: sim/.venv (uv sync) + build robotd / mediad
+cargo xtask sim up         # body + robotd --sim (+ camera / view)
+cargo xtask sim status
+cargo xtask sim down
 
 ./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock observe
 ./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock walk --vx 0.15 --seconds 4
@@ -43,13 +43,13 @@ latency_ms = 45
 scale = 0.94
 ```
 
-`scripts/sim.sh config` prints the values this shell actually resolved. Three entry points, no
+`cargo xtask sim config` prints the values this shell actually resolved. Three entry points, no
 fourth:
 
 ```sh
-./scripts/sim.sh up                                   # this file
-./scripts/sim.sh --set media=true --set camera=true up # one key changed, for this run
-./scripts/sim.sh -c /tmp/other.toml up                 # another file
+cargo xtask sim up                                   # this file
+cargo xtask sim --set media=true --set camera=true up # one key changed, for this run
+cargo xtask sim -c /tmp/other.toml up                 # another file
 ```
 
 **It reads no environment variables at all.** A stack is decided by this file plus the command
@@ -57,8 +57,8 @@ line's `--set` / `-c`, and both go through the same `assign`. An unknown key, an
 illegal mode or a missing key is an error. It parses with awk rather than `tomllib`, because the
 script has to run before `sim/.venv` exists.
 
-`scripts/sim.sh get mode|ports.view|state|...` prints a single value, for other scripts
-(`scripts/try.sh`); `scripts/sim.sh env` prints the two exports the agent needs.
+`cargo xtask sim get mode|ports.view|state|...` prints a single value, for other scripts
+(`scripts/try.sh`); `cargo xtask sim env` prints the two exports the agent needs.
 
 ## Three levels
 
@@ -81,12 +81,12 @@ the voltage sag under load. The model still sees `pose`, `volts` and `frame_age_
 to look real.
 
 ```sh
-./scripts/sim.sh --set mode=fidelity --set camera=true --set media=true up
-./scripts/sim.sh --set fidelity.scale=0.9 --set fidelity.latency_ms=60 up
+cargo xtask sim --set mode=fidelity --set camera=true --set media=true up
+cargo xtask sim --set fidelity.scale=0.9 --set fidelity.latency_ms=60 up
 python3 -m unittest discover -s sim -p 'test_*.py'   # the proxy's own 8 tests
 ```
 
-`scripts/try.sh` does not guess the socket: it calls `sim.sh env` for `SOCK` and `TOF`.
+`scripts/try.sh` does not guess the socket: it calls `cargo xtask sim env` for `SOCK` and `TOF`.
 
 Camera degradation is a setting (`[camera] degrade = true`: blur, noise, heavier JPEG), closing the
 gap to the on-board camera. `scripts/try.sh` writes exactly this setting.
@@ -103,7 +103,7 @@ the one derived from `rl =`). Changing the scene is not changing a file: add ano
 
 ```
 scripts/demo.sh                    # L1
-scripts/sim.sh up && scripts/try.sh # L2 + the panel
+cargo xtask sim up && scripts/try.sh # L2 + the panel
 ```
 
 ## Measuring the dead zone
@@ -111,7 +111,7 @@ scripts/sim.sh up && scripts/try.sh # L2 + the panel
 The gait band is in [`contracts.md`](contracts.md). How to check it again:
 
 ```sh
-scripts/sim.sh up
+cargo xtask sim up
 ./target/debug/agentd --socket ~/.cache/agentd-sim/duck.sock walk --vx 0.15 --seconds 4
 python3 -c 'import socket,json;s=socket.create_connection(("127.0.0.1",7801));s.sendall(b"{\"op\":\"hello\",\"protocol\":1,\"joints\":15}\n");s.sendall(b"{\"op\":\"read\"}\n");print(json.loads(s.makefile().readline())["trunk"])'
 ```
@@ -122,7 +122,7 @@ trunk barely moves while the joint targets in `robot.state` swing by only 0.008 
 
 ## Depth
 
-`tofd` is in this stack too; `sim.sh setup` builds it (`cargo build -p tof` — the package is `tof`,
+`tofd` is in this stack too; `cargo xtask sim setup` builds it (`cargo build -p tof` — the package is `tof`,
 the artifact is `tofd`) and `up` mounts it at `$STATE/tofd.sock`:
 
 ```sh
@@ -168,5 +168,5 @@ directory outright). The details are in [`sim/README.md`](../sim/README.md) and
 `robot.rest` in simulation sits the duck down and goes limp; after that `robot.init` (= `settle
 wake`) only marks it `homed=yes` while it stays at `policy=held` / `sitting=yes`, and `sit_toggle`
 does not move it either — every moving tool after that gets `not_homed` or a 1 mm displacement. To
-carry on, restart the stack (`scripts/sim.sh down && up`). Whether the real robot behaves the same
+carry on, restart the stack (`cargo xtask sim down && up`). Whether the real robot behaves the same
 has not been checked; this is recorded as a limit on the simulation side.

@@ -8,7 +8,7 @@
 #
 # The duck's own parameters come from `sim/config.toml`; this script only overrides the two pictures
 # it needs. `./scripts/try.sh up` after a `--set` in the file is the same stack, so the sockets and
-# ports it reads below come from `sim.sh env`, never from a guess.
+# ports it reads below come from `cargo xtask sim env`, never from a guess.
 #
 # It runs three things that are normally separate:
 #
@@ -26,6 +26,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+cd "$root"
 state="${TMPDIR:-/tmp}/agentd-try"
 addr=127.0.0.1:8770
 ears=no
@@ -50,7 +51,7 @@ stop_all() {
     # shellcheck disable=SC2046
     kill $(cat "$pids") 2>/dev/null || true
     rm -f "$pids"
-    "$here/sim.sh" down >/dev/null 2>&1 || true
+    cargo xtask sim down >/dev/null 2>&1 || true
     say "stopped"
 }
 
@@ -74,8 +75,8 @@ done
 # --- the duck ------------------------------------------------------------------------------
 # `camera=true` renders the head camera, `media=true` adds a third-person view and starts mediad.
 say "starting the simulator (this takes ~20 s: MuJoCo, then robotd, then it stands up)"
-"$here/sim.sh" --set camera=true --set media=true up || {
-    say "the simulator did not come up; ./scripts/sim.sh status for the reason"
+cargo xtask sim --set camera=true --set media=true up || {
+    say "the simulator did not come up; cargo xtask sim status for the reason"
     exit 1
 }
 
@@ -138,13 +139,13 @@ add_setting "$config" tts play "\"curl -sS --data-binary @- http://$addr/api/pla
 add_setting "$config" wake panel "\"http://$addr\""
 
 # --- the panel -----------------------------------------------------------------------------
-# The socket, the depth socket and the wire are whatever `sim.sh` just resolved — ask it instead of
+# The socket, the depth socket and the wire are whatever `cargo xtask sim` just resolved — ask it instead of
 # guessing, or a `--set` in the file and a hardcoded default here drift apart silently.
-wire_env="$("$here/sim.sh" env)"
+wire_env="$(cargo xtask sim env)"
 sim_socket="$(echo "$wire_env" | sed -n 's/^SOCK=//p')"
 tof_socket="$(echo "$wire_env" | sed -n 's/^TOF=//p')"
-sim_mode="$("$here/sim.sh" get mode)"
-view="$("$here/sim.sh" get ports.view)"
+sim_mode="$(cargo xtask sim get mode)"
+view="$(cargo xtask sim get ports.view)"
 say "wire: $sim_mode · socket: $sim_socket"
 say "starting the panel on http://$addr"
 # No `export`, no `env`: the panel is told which file to read and which sockets to open.

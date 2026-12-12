@@ -7,8 +7,8 @@
 ——50 Hz 控制环、ONNX 策略、安全包络、摔倒检测、里程计、整个 IPC 面——都是真鸭子上跑的那份代码。
 
 ```
-scripts/sim.sh setup    # sim/.venv + 守护进程
-scripts/sim.sh up       # 身体 + robotd
+cargo xtask sim setup    # sim/.venv + 守护进程
+cargo xtask sim up       # 身体 + robotd
 cargo run -p agentd -- observe
 ```
 
@@ -32,7 +32,7 @@ export MICRODUCK_RL=~/microduck/training/microduck_rl
 ```
 
 或者用 `MICRODUCK_SCENES=<...>/src/mjlab_microduck/robot/microduck` 直接点名目录。这两个变量是加载器
-自己的，用来手工起身体；`scripts/sim.sh` 从 `sim/config.toml` 设置它们，自己不读任何环境变量。
+自己的，用来手工起身体；`cargo xtask sim` 从 `sim/config.toml` 设置它们，自己不读任何环境变量。
 
 ## 唯一的新增：`View`
 
@@ -49,22 +49,22 @@ export MICRODUCK_RL=~/microduck/training/microduck_rl
 | 端口 | 谁 |
 | --- | --- |
 | 7801 | 身体的舵机状态口（`robotd --sim` 连这里） |
-| 7901 | 头相机帧，UYVY（要开：`scripts/sim.sh` 的 `--set camera=true`，或这里的 `--cameras a`） |
-| 7902 | 第三视角帧，RGB（要开：`scripts/sim.sh` 的 `--set media=true`，或这里的 `--view-port`） |
+| 7901 | 头相机帧，UYVY（要开：`cargo xtask sim` 的 `--set camera=true`，或这里的 `--cameras a`） |
+| 7902 | 第三视角帧，RGB（要开：`cargo xtask sim` 的 `--set media=true`，或这里的 `--view-port`） |
 | 8080 | `mediad` 的网页控制台和 `/frame` PNG |
 
 ## Linux 与 macOS
 
 两边都能跑。差别就是你会猜到的那些：
 
-* **窗口。** `scripts/sim.sh --set view=true up` 打开 MuJoCo 窗口。macOS 上窗口必须占主线程，`mjpython`
+* **窗口。** `cargo xtask sim --set view=true up` 打开 MuJoCo 窗口。macOS 上窗口必须占主线程，`mjpython`
   就是干这个的；用普通 `python` 时 MuJoCo 抛一下、自己接住、然后无头跑——看起来和"窗口没开"一模一样。
-  `sim.sh` 发现有 `mjpython` 就用它。Linux 上普通解释器就够。
+  `cargo xtask sim` 发现有 `mjpython` 就用它。Linux 上普通解释器就够。
 * **GStreamer。** 只有 `mediad` 需要，而且只为了面板里的头相机。macOS：`brew install gstreamer
   libnice-gstreamer`（两个 formula；Homebrew 的 `gstreamer` 不依赖 `libnice-gstreamer`，少了它 `webrtcbin`
   没有 ICE agent）。Debian/Ubuntu：`libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libnice-dev`。
   第一次要扫约 270 个插件，几分钟；`mediad` 没事，它只是在数。
 * **上游那两个构建 bug。** 在这个 pin 上 `configd` 在 Darwin 上编不过（`libc::CLOCK_BOOTTIME`），
   `robotctl` 在哪都编不过（构造 `SkillDef` 时没给 `phase_end`/`phase_period`）。两个都不在 agent 与机器人
-  之间，所以 `sim.sh setup` 只编 `robotd` 和 `mediad`，不碰它们。Linux 上，
+  之间，所以 `cargo xtask sim setup` 只编 `robotd` 和 `mediad`，不碰它们。Linux 上，
   `daemon/microduck-feetech-src/scripts/duck-sim` 会全编，那个工具更全。

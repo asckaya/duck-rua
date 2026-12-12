@@ -1,7 +1,7 @@
 //! A daemon restart, seen from a client that stays open.
 //!
 //! The panel, the MCP server and the voice loop all hold one [`Duck`] for their whole life.
-//! `robotd` restarting is routine — a deploy, a crash, `sim.sh down && up` — and a client that
+//! `robotd` restarting is routine — a deploy, a crash, `cargo xtask sim down && up` — and a client that
 //! treats it as the end of the world is a client somebody has to restart by hand.
 
 #![cfg(unix)]

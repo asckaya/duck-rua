@@ -4,7 +4,7 @@
 # What this exercises: the real IPC client, the real guard chain, the real 20 Hz skill loop, and
 # the real answers a model would get. What it cannot exercise: walking. The daemon underneath is
 # a unicycle, so "reached" here proves the plumbing and nothing about physics. That claim needs
-# `scripts/sim.sh` (MuJoCo) or the duck.
+# `cargo xtask sim` (MuJoCo) or the duck.
 #
 #   scripts/demo.sh          # run the tour and exit
 #   scripts/demo.sh --keep   # leave the fake daemon up, print the two commands to poke it
@@ -73,4 +73,4 @@ echo "== stop: does not go through the model, does not wait for anything"
 $AGENTD stop
 
 echo
-echo "done. for real physics: scripts/sim.sh up && target/debug/agentd --socket \$HOME/.cache/agentd-sim/duck.sock observe"
+echo "done. for real physics: cargo xtask sim up && target/debug/agentd --socket \$HOME/.cache/agentd-sim/duck.sock observe"

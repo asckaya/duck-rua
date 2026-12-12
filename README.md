@@ -55,7 +55,7 @@ scripts/try.sh down
 ```sh
 cargo test --workspace --all-features
 scripts/demo.sh
-scripts/sim.sh setup && scripts/try.sh
+cargo xtask sim setup && scripts/try.sh
 ```
 
 For the board:
@@ -101,7 +101,8 @@ web/                        panel sources (React + TS + Vite)
 sim/                        the MuJoCo body sources + pyproject.toml / uv.lock
 vendor/duck-ipc-proto       the protocol (exported from upstream by sha, committed with the tree)
 vendor/microduck            submodule: an upstream checkout, used only by `just sync-proto`
-scripts/                    sim.sh / try.sh / deploy.sh / demo.sh / sync-proto.sh / fake-*.py
+xtask/                      the repository's own commands: docs, sim (cargo xtask …)
+scripts/                    the shell that is left: try.sh, deploy.sh, demo.sh, sync-proto.sh, fake-*.py
 deploy/                     systemd units, MCP client configuration
 docs/                       the table above
 ```

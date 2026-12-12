@@ -14,7 +14,7 @@ This sits between `robotd` and whatever is driving it and rewrites the wire:
 - `robot.health` reports a pack that sags while the duck is walking.
 
 Everything else — methods, ids, errors, the whole protocol — is passed through untouched, so this
-is a wire, not a mock. `sim.sh` puts it in the path when `mode = "fidelity"`.
+is a wire, not a mock. `cargo xtask sim` puts it in the path when `mode = "fidelity"`.
 """
 from __future__ import annotations
 

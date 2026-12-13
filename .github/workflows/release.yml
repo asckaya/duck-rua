@@ -34,6 +34,8 @@ jobs:
         with:
           submodules: true
       - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          build-warnings: ""
       - run: rustup target add ${{ matrix.target }}
       - name: build
         env:
@@ -74,6 +76,8 @@ jobs:
         with:
           submodules: true
       - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          build-warnings: ""
       - run: rustup target add ${{ matrix.target }}
       - uses: PyO3/maturin-action@v1.51.0
         with:

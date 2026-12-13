@@ -26,7 +26,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           build-warnings: ""
-      - run: cargo fmt --all -- --check
+      - run: cargo fmt -p agentd -p agentd-config -p agentd-core -p agentd-mcp -p agentd-test-support -p agentd-panel -p agentd-wake -p agentd-puppet -p xtask -- --check
       - run: cargo fmt --manifest-path crates/rua-native/Cargo.toml -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo clippy --manifest-path crates/rua-native/Cargo.toml -- -D warnings

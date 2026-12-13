@@ -54,11 +54,11 @@ lint:
     cargo clippy --manifest-path crates/rua-native/Cargo.toml -- -D warnings
 
 fmt:
-    cargo fmt --all
+    cargo fmt -p agentd -p agentd-config -p agentd-core -p agentd-mcp -p agentd-test-support -p agentd-panel -p agentd-wake -p agentd-puppet -p xtask
     cargo fmt --manifest-path crates/rua-native/Cargo.toml
 
 fmt-check:
-    cargo fmt --all -- --check
+    cargo fmt -p agentd -p agentd-config -p agentd-core -p agentd-mcp -p agentd-test-support -p agentd-panel -p agentd-wake -p agentd-puppet -p xtask -- --check
     cargo fmt --manifest-path crates/rua-native/Cargo.toml -- --check
 
 fake:

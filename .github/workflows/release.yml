@@ -25,9 +25,6 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-26
             name: macos-aarch64
-          - target: x86_64-apple-darwin
-            os: macos-26-intel
-            name: macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -67,9 +64,6 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-26
             name: wheel-macos-aarch64
-          - target: x86_64-apple-darwin
-            os: macos-26-intel
-            name: wheel-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -109,8 +103,8 @@ jobs:
             `reset`, `call` and `step_tool` stay the calls.
 
             - `agentd` and `puppet` for Linux x86_64 (glibc and static musl), Linux aarch64 (static
-              musl), and macOS (arm64 and x86_64).
+              musl), and macOS arm64.
             - `rua_env` wheels use the CPython 3.12 stable ABI (works on 3.12 and later), for Linux
-              x86_64/aarch64 and macOS arm64/x86_64.
+              x86_64/aarch64 and macOS arm64.
             - The Linux x86_64 glibc wheel is the one for CUDA training hosts; musl binaries also
               run on glibc.

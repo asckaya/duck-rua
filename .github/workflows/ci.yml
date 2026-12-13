@@ -20,10 +20,10 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           build-warnings: ""
       - run: cargo fmt -p agentd -p agentd-config -p agentd-core -p agentd-mcp -p agentd-test-support -p agentd-panel -p agentd-wake -p agentd-puppet -p xtask -- --check
@@ -35,10 +35,10 @@ jobs:
   features:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           build-warnings: ""
       - name: every feature combination builds
@@ -56,10 +56,10 @@ jobs:
   cross:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           build-warnings: ""
       - name: static aarch64 binary, no C toolchain
@@ -73,11 +73,11 @@ jobs:
   python:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: cd python/rua_env && uv sync --extra dev
       - run: cd python/rua_env && uv run ruff check . && uv run ruff format --check .
       - run: cd python/rua_env && uv run tach check
@@ -86,10 +86,10 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.5
       - run: cd web && bun install --frozen-lockfile && bun run build
@@ -98,10 +98,10 @@ jobs:
   deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@v2.91.1
         with:
           tool: cargo-machete
       - run: cargo machete --skip vendor
@@ -109,10 +109,10 @@ jobs:
   policy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@v2.91.1
         with:
           tool: cargo-deny,taplo-cli
       - run: cargo deny check
@@ -122,7 +122,7 @@ jobs:
   docs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
       - run: cargo xtask docs
@@ -130,10 +130,10 @@ jobs:
   sim:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.14"
           enable-cache: true

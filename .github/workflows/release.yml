@@ -1,0 +1,113 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            name: linux-x86_64
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            name: linux-x86_64-musl
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            name: linux-aarch64
+          - target: aarch64-apple-darwin
+            os: macos-14
+            name: macos-aarch64
+          - target: x86_64-apple-darwin
+            os: macos-14
+            name: macos-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+      - run: rustup target add ${{ matrix.target }}
+      - name: build
+        env:
+          RUSTFLAGS: ${{ contains(matrix.target, 'musl') && '-C linker=rust-lld' || '' }}
+        run: |
+          cargo build --release --target ${{ matrix.target }} -p agentd --features web,think,mcp
+          cargo build --release --target ${{ matrix.target }} -p agentd-puppet
+      - name: package
+        run: |
+          mkdir -p dist
+          tar -czf "dist/duck-rua-${GITHUB_REF_NAME}-${{ matrix.name }}.tar.gz" \
+            -C "target/${{ matrix.target }}/release" agentd puppet
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*.tar.gz
+
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            name: wheel-linux-x86_64
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            name: wheel-linux-aarch64
+          - target: aarch64-apple-darwin
+            os: macos-14
+            name: wheel-macos-aarch64
+          - target: x86_64-apple-darwin
+            os: macos-14
+            name: wheel-macos-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+      - run: rustup target add ${{ matrix.target }}
+      - uses: PyO3/maturin-action@v1.51.0
+        with:
+          target: ${{ matrix.target }}
+          manylinux: auto
+          working-directory: python/rua_env
+          args: --release --out dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: python/rua_env/dist/*.whl
+
+  release:
+    needs: [binaries, wheels]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3.0.6
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            The 0.2.0 line ships the environment as one in-process fake: `rua_env` embeds the fake
+            duck, its `mapd` and the tool surface through a PyO3 module, so an episode needs no
+            `puppet` or `agentd` process. `ToolResult`, `StepResult` and `Episode` stay the shapes;
+            `reset`, `call` and `step_tool` stay the calls.
+
+            - `agentd` and `puppet` for Linux x86_64 (glibc and static musl), Linux aarch64 (static
+              musl), and macOS (arm64 and x86_64).
+            - `rua_env` wheels use the CPython 3.12 stable ABI (works on 3.12 and later), for Linux
+              x86_64/aarch64 and macOS arm64/x86_64.
+            - The Linux x86_64 glibc wheel is the one for CUDA training hosts; musl binaries also
+              run on glibc.

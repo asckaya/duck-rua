@@ -1,6 +1,6 @@
 [project]
 name = "rua-env"
-version = "0.1.0"
+version = "0.2.0"
 description = "Episode environments for MicroDuck's tool surface, for RL and evaluation"
 requires-python = ">=3.12"
 dependencies = [
@@ -28,7 +28,7 @@ build-backend = "maturin"
 manifest-path = "../../crates/rua-native/Cargo.toml"
 python-source = "src"
 module-name = "rua_env.native"
-features = ["extension-module"]
+features = ["extension-module", "abi3"]
 
 [tool.ruff]
 line-length = 120

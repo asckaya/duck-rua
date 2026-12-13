@@ -1,26 +1,53 @@
-//! The twenty-two tools, as data.
-//!
-//! One table, three readers: the MCP server publishes it as `tools/list`, the built-in LLM
-//! loop sends it as the `tools` array of a chat completion, and the panel renders it as
-//! buttons. Writing it once is not tidiness — it is the fix for a bug that already bit this
-//! project: `board/xiaozhi/mcp-tools.json` hardcoded a skill called `sit_toggle`, the duck
-//! has never had one, and every button bound to it was dead with no way to notice.
-//!
-//! The descriptions here are the product. A model reads them instead of documentation, so
-//! each one says when to reach for the tool, what the answer means, and what the failure
-//! modes are — not what the parameters are called.
-
 use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
-/// Everything one tool is: its name, the prose that teaches its use, and the shape of its
-/// arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    Always,
+    Locomotion,
+    Head,
+    Camera,
+    Map,
+    Sound,
+    Speech,
+    Light,
+    Config,
+}
+
+impl Category {
+    pub const ALL: [Category; 9] = [
+        Category::Always,
+        Category::Locomotion,
+        Category::Head,
+        Category::Camera,
+        Category::Map,
+        Category::Sound,
+        Category::Speech,
+        Category::Light,
+        Category::Config,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Category::Always => "always",
+            Category::Locomotion => "locomotion",
+            Category::Head => "head",
+            Category::Camera => "camera",
+            Category::Map => "map",
+            Category::Sound => "sound",
+            Category::Speech => "speech",
+            Category::Light => "light",
+            Category::Config => "config",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ToolDef {
     pub name: &'static str,
+    pub category: Category,
     pub description: &'static str,
-    /// Rendered lazily: only a caller that speaks JSON Schema pays for it.
     pub schema: fn() -> Value,
 }
 
@@ -159,141 +186,98 @@ const AUTONOMY: &str = "Hand the body to the duck's own program (`on: true`) or 
      a duck that should wander on its own, and take it back before asking for anything precise.";
 
 use crate::tools::{
-    ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, HeadArgs, ModeArgs,
-    PlaceArgs, PlayArgs, PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SpeakArgs, StepArgs,
-    VolumeArgs, WaitArgs, WhereArgs,
+    ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, HeadArgs, ModeArgs, PlaceArgs, PlayArgs,
+    PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SpeakArgs, StepArgs, VolumeArgs, WaitArgs, WhereArgs,
 };
 
-/// In the order a model should meet them: look, then think about a place, then move.
 pub const CATALOG: &[ToolDef] = &[
-    ToolDef {
-        name: "observe",
-        description: OBSERVE,
-        schema: || no_args(),
-    },
-    ToolDef {
-        name: "where",
-        description: WHERE,
-        schema: || schema_of::<WhereArgs>(),
-    },
-    ToolDef {
-        name: "see",
-        description: SEE,
-        schema: || schema_of::<SeeArgs>(),
-    },
-    ToolDef {
-        name: "scan",
-        description: SCAN,
-        schema: || schema_of::<ScanArgs>(),
-    },
-    ToolDef {
-        name: "head",
-        description: HEAD,
-        schema: || schema_of::<HeadArgs>(),
-    },
-    ToolDef {
-        name: "step",
-        description: STEP,
-        schema: || schema_of::<StepArgs>(),
-    },
-    ToolDef {
-        name: "goto",
-        description: GOTO,
-        schema: || schema_of::<GotoArgs>(),
-    },
-    ToolDef {
-        name: "drive",
-        description: DRIVE,
-        schema: || schema_of::<DriveArgs>(),
-    },
-    ToolDef {
-        name: "place",
-        description: PLACE,
-        schema: || schema_of::<PlaceArgs>(),
-    },
-    ToolDef {
-        name: "act",
-        description: ACT,
-        schema: || schema_of::<ActArgs>(),
-    },
-    ToolDef {
-        name: "wait",
-        description: WAIT,
-        schema: || schema_of::<WaitArgs>(),
-    },
+    ToolDef { name: "observe", category: Category::Always, description: OBSERVE, schema: || no_args() },
+    ToolDef { name: "where", category: Category::Always, description: WHERE, schema: || schema_of::<WhereArgs>() },
+    ToolDef { name: "see", category: Category::Camera, description: SEE, schema: || schema_of::<SeeArgs>() },
+    ToolDef { name: "scan", category: Category::Camera, description: SCAN, schema: || schema_of::<ScanArgs>() },
+    ToolDef { name: "head", category: Category::Head, description: HEAD, schema: || schema_of::<HeadArgs>() },
+    ToolDef { name: "step", category: Category::Locomotion, description: STEP, schema: || schema_of::<StepArgs>() },
+    ToolDef { name: "goto", category: Category::Locomotion, description: GOTO, schema: || schema_of::<GotoArgs>() },
+    ToolDef { name: "drive", category: Category::Locomotion, description: DRIVE, schema: || schema_of::<DriveArgs>() },
+    ToolDef { name: "place", category: Category::Map, description: PLACE, schema: || schema_of::<PlaceArgs>() },
+    ToolDef { name: "act", category: Category::Locomotion, description: ACT, schema: || schema_of::<ActArgs>() },
+    ToolDef { name: "wait", category: Category::Locomotion, description: WAIT, schema: || schema_of::<WaitArgs>() },
     ToolDef {
         name: "cancel",
+        category: Category::Locomotion,
         description: CANCEL,
         schema: || schema_of::<CancelArgs>(),
     },
-    ToolDef {
-        name: "stop",
-        description: STOP,
-        schema: || no_args(),
-    },
-    ToolDef {
-        name: "say",
-        description: SAY,
-        schema: || schema_of::<SayArgs>(),
-    },
-    ToolDef {
-        name: "speak",
-        description: SPEAK,
-        schema: || schema_of::<SpeakArgs>(),
-    },
+    ToolDef { name: "stop", category: Category::Locomotion, description: STOP, schema: || no_args() },
+    ToolDef { name: "say", category: Category::Sound, description: SAY, schema: || schema_of::<SayArgs>() },
+    ToolDef { name: "speak", category: Category::Speech, description: SPEAK, schema: || schema_of::<SpeakArgs>() },
     ToolDef {
         name: "settle",
+        category: Category::Locomotion,
         description: SETTLE,
         schema: || schema_of::<SettleArgs>(),
     },
-    ToolDef {
-        name: "play",
-        description: PLAY,
-        schema: || schema_of::<PlayArgs>(),
-    },
-    ToolDef {
-        name: "face",
-        description: FACE,
-        schema: || schema_of::<FaceArgs>(),
-    },
-    ToolDef {
-        name: "volume",
-        description: VOLUME,
-        schema: || schema_of::<VolumeArgs>(),
-    },
+    ToolDef { name: "play", category: Category::Locomotion, description: PLAY, schema: || schema_of::<PlayArgs>() },
+    ToolDef { name: "face", category: Category::Light, description: FACE, schema: || schema_of::<FaceArgs>() },
+    ToolDef { name: "volume", category: Category::Sound, description: VOLUME, schema: || schema_of::<VolumeArgs>() },
     ToolDef {
         name: "posture",
+        category: Category::Locomotion,
         description: POSTURE,
         schema: || schema_of::<PostureArgs>(),
     },
-    ToolDef {
-        name: "mode",
-        description: MODE,
-        schema: || schema_of::<ModeArgs>(),
-    },
+    ToolDef { name: "mode", category: Category::Config, description: MODE, schema: || schema_of::<ModeArgs>() },
     ToolDef {
         name: "autonomy",
+        category: Category::Config,
         description: AUTONOMY,
         schema: || schema_of::<AutonomyArgs>(),
     },
 ];
 
-/// The definition of one tool, or `None` for a name that is not on this duck.
 pub fn get(name: &str) -> Option<&'static ToolDef> {
     CATALOG.iter().find(|tool| tool.name == name)
 }
 
-/// Every description, for the test that keeps this table honest.
 pub fn names() -> Vec<&'static str> {
     CATALOG.iter().map(|tool| tool.name).collect()
 }
 
-/// The `tools` array of a chat completion, in the OpenAI shape.
+/// `all`, a comma-separated list of categories and tool names, with `-` to remove.
 ///
-/// Built once. The twenty-two schemas are a constant of this binary — nothing a duck reports
-/// changes them — and `Llm::chat` asks for the list on every round-trip, up to eight times in
-/// one turn. Measured: building it costs 55 µs, and `json!`-ing it into a request body clones
-/// another 18 µs of tree. So the model pays for it once per process, not once per hop.
+/// `all,-camera` is every tool a duck without a camera can use; `always,locomotion` is only those
+/// two classes. An unknown name is an error at startup, not a silently smaller surface.
+pub fn select(spec: &str) -> Result<Vec<&'static str>, String> {
+    let tokens: Vec<&str> = spec.split(',').map(str::trim).filter(|token| !token.is_empty()).collect();
+    let negatives_only = !tokens.is_empty() && tokens.iter().all(|token| token.starts_with('-'));
+    let mut keep = vec![tokens.is_empty() || negatives_only; CATALOG.len()];
+    for token in tokens {
+        let (remove, name) = match token.strip_prefix('-') {
+            Some(name) => (true, name.trim()),
+            None => (false, token),
+        };
+        if name == "all" || name == "*" {
+            keep.fill(!remove);
+            continue;
+        }
+        let matched: Vec<usize> = if let Some(category) = Category::ALL.iter().find(|c| c.as_str() == name) {
+            CATALOG.iter().enumerate().filter(|(_, tool)| tool.category == *category).map(|(index, _)| index).collect()
+        } else if let Some(index) = CATALOG.iter().position(|tool| tool.name == name) {
+            vec![index]
+        } else {
+            return Err(format!(
+                "unknown tool or category `{name}`. Categories: {}. Tools: {}",
+                Category::ALL.map(Category::as_str).join(", "),
+                names().join(", ")
+            ));
+        };
+        for index in matched {
+            keep[index] = !remove;
+        }
+    }
+    Ok(CATALOG.iter().zip(keep).filter(|(_, keep)| *keep).map(|(tool, _)| tool.name).collect())
+}
+
 pub fn openai_tools() -> &'static Value {
     static TOOLS: OnceLock<Value> = OnceLock::new();
     TOOLS.get_or_init(|| {
@@ -319,10 +303,6 @@ fn no_args() -> Value {
     json!({ "type": "object", "properties": {}, "additionalProperties": false })
 }
 
-/// JSON Schema for one argument struct, trimmed to the parts a tool call actually uses.
-///
-/// `$schema` and `title` are legal but are noise in every consumer here, and some model
-/// providers reject a schema that carries them inside a tool definition.
 #[cfg(feature = "schema")]
 fn schema_of<T: schemars::JsonSchema>() -> Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(T)).unwrap_or_else(|_| no_args());
@@ -335,13 +315,8 @@ fn schema_of<T: schemars::JsonSchema>() -> Value {
     schema
 }
 
-/// Without the `schema` feature nothing asks for a schema — the walking binary calls tools by
-/// name and passes arguments it built itself. The table still needs a callable, so it gets this
-/// one: same signature, no `schemars` in the dependency graph, and no second list of names.
 #[cfg(not(feature = "schema"))]
 fn schema_of<T>() -> Value {
-    // `T` is here only so the signature matches the real one; the catalog cannot keep two lists
-    // of function pointers. Touching PhantomData is what tells the compiler that is deliberate.
     let _ = std::marker::PhantomData::<T>;
     no_args()
 }
@@ -362,16 +337,35 @@ mod tests {
     }
 
     #[test]
+    fn every_tool_has_a_class_and_the_classes_are_all_used() {
+        for tool in CATALOG {
+            assert!(Category::ALL.contains(&tool.category), "{}", tool.name);
+        }
+        for category in Category::ALL {
+            assert!(CATALOG.iter().any(|tool| tool.category == category), "empty class {}", category.as_str());
+        }
+    }
+
+    #[test]
+    fn a_spec_keeps_and_drops_whole_classes() {
+        assert_eq!(select("all").expect("all").len(), names().len());
+        let no_camera = select("all,-camera").expect("no camera");
+        assert!(!no_camera.contains(&"see") && !no_camera.contains(&"scan"));
+        assert!(no_camera.contains(&"observe") && no_camera.contains(&"step"));
+        let core = select("always,locomotion").expect("core");
+        assert!(core.contains(&"observe") && core.contains(&"step") && !core.contains(&"see"));
+        let quiet = select("-speech").expect("quiet");
+        assert!(!quiet.contains(&"speak") && quiet.contains(&"say"));
+        assert!(select("no_such_class").is_err());
+    }
+
+    #[test]
     fn the_names_are_unique_and_sorted_by_use() {
         let names = names();
         let mut sorted = names.clone();
         sorted.sort_unstable();
         sorted.dedup();
-        assert_eq!(
-            sorted.len(),
-            names.len(),
-            "duplicate tool name in {names:?}"
-        );
+        assert_eq!(sorted.len(), names.len(), "duplicate tool name in {names:?}");
     }
 
     #[test]
@@ -381,16 +375,9 @@ mod tests {
         assert_eq!(goto["type"], "object");
         assert_eq!(goto["properties"]["x"]["type"], "number", "{goto}");
         assert_eq!(goto["required"], json!(["x", "y"]), "{goto}");
-        assert!(
-            goto.get("$schema").is_none(),
-            "providers reject this: {goto}"
-        );
+        assert!(goto.get("$schema").is_none(), "providers reject this: {goto}");
         assert!(goto.get("title").is_none(), "{goto}");
-        // A tool with no arguments still needs a legal object, not an empty value.
-        assert_eq!(
-            (get("observe").expect("observe").schema)()["type"],
-            "object"
-        );
+        assert_eq!((get("observe").expect("observe").schema)()["type"], "object");
     }
 
     #[test]

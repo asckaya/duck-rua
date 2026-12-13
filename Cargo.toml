@@ -11,14 +11,8 @@ members = [
     "crates/agentd-wake",
     "xtask",
 ]
-# The protocol and the daemons both come out of the `vendor/microduck` submodule, which is its own
-# workspace root; without this cargo sees two roots in one tree and refuses to build at all.
-# `git submodule update --init` is what makes the crate below exist.
-exclude = ["vendor/microduck"]
+exclude = ["vendor/microduck", "crates/rua-native"]
 
-# Release: thin LTO and one codegen unit. The board is a 4-core A55 with 963 MB, so the win is
-# mostly smaller code and better inlining in the hot paths (`ipc`, `motion`, `tof`), and the cost is
-# a slower release build. `strip` stays off: a panic in the journal should name a function.
 [profile.release]
 lto = "thin"
 codegen-units = 1
@@ -30,7 +24,6 @@ rust-version = "1.100.1"
 license = "Apache-2.0"
 publish = false
 
-# Latest stable at the time of writing; `just outdated` re-checks with cargo-outdated.
 [workspace.dependencies]
 divan = "0.1.21"
 duck-ipc-proto = { path = "vendor/microduck/duck-ipc-proto" }
@@ -44,28 +37,16 @@ axum = { version = "0.8", default-features = false, features = [
     "json",
     "ws",
 ] }
-# The panel's HTTP habits: a request that answers or gives up, a body that has a ceiling, a
-# panic that does not take the duck's page down, and compression for the JSON nobody sends as
-# gzip already. `tower` itself is already in the tree under axum.
 tower-http = { version = "0.7", features = [
     "compression-gzip",
     "catch-panic",
     "timeout",
     "trace",
 ] }
-# Pure Rust, even the codecs: `see` has to shrink a megabyte of PNG before it can go into a
-# context window, and this is the part of that job that has no C in it.
-# The picture path, chosen for its hot loop rather than its convenience: decode with SIMD,
-# resize with SIMD, encode with a JPEG writer that does one thing. `image` would bring a colour
-# management stack (moxcms, 8 MB of it) to scale a 640-pixel picture.
 zune-png = "0.5"
 zune-core = "0.5"
-# `only_u8x4` prunes the pixel-type monomorphisation: this build only ever resizes RGBA.
 fast_image_resize = { version = "6.2", features = ["only_u8x4"] }
 jpeg-encoder = "0.7"
-# No TLS backend: every endpoint a duck talks to is plain http on the same network, and
-# `rustls`'s default provider is `aws-lc-rs`, which is C and would drag a cross-compiler into a
-# job that otherwise needs nothing but `rustup target add`. Opt in with `--features https`.
 reqwest = { version = "0.13.5", default-features = false, features = [
     "json",
     "multipart",
@@ -109,15 +90,10 @@ path = "crates/agentd-panel"
 [workspace.dependencies.agentd-wake]
 path = "crates/agentd-wake"
 
-# Deliberately no [profile.release] tuning, for the reason the daemon workspace gives: `strip`
-# turns a panic backtrace in journald into bare addresses, which is the one thing you want on a
-# robot you cannot attach a debugger to. Size is not the constraint — the model artifacts are.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
-# `pedantic` is opt-in one lint at a time: the whole group fights `f64` arithmetic in the
-# control law for no benefit.
 cast_precision_loss = { level = "allow", priority = 1 }

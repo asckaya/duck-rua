@@ -2,7 +2,6 @@ use agentd_core::voice::{Asr, BoxFuture, Clip, Transcript, VoiceError};
 
 use super::Backend;
 
-/// Speech → text, against `POST {base}/audio/transcriptions`.
 #[derive(Debug)]
 pub struct HttpAsr {
     backend: Backend,
@@ -11,10 +10,7 @@ pub struct HttpAsr {
 
 impl HttpAsr {
     pub fn new(backend: Backend, language: Option<String>) -> Self {
-        Self {
-            backend,
-            language: language.filter(|value| !value.trim().is_empty()),
-        }
+        Self { backend, language: language.filter(|value| !value.trim().is_empty()) }
     }
 }
 
@@ -35,8 +31,6 @@ impl Asr for HttpAsr {
                 .map_err(|error| VoiceError::BadAudio(format!("{error}")))?;
             let mut form = reqwest::multipart::Form::new()
                 .text("model", self.backend.model.clone())
-                // `json` rather than `verbose_json`: the timings are a fleet-monitoring feature
-                // and the extra fields double the size of every reply.
                 .text("response_format", "json")
                 .part("file", part);
             if let Some(language) = &self.language {
@@ -65,9 +59,7 @@ impl Asr for HttpAsr {
             let text = body
                 .get("text")
                 .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| {
-                    VoiceError::Backend("asr answered without a `text` field".to_owned())
-                })?
+                .ok_or_else(|| VoiceError::Backend("asr answered without a `text` field".to_owned()))?
                 .trim()
                 .to_owned();
             Ok(Transcript {
@@ -98,12 +90,7 @@ mod tests {
     #[tokio::test]
     async fn an_empty_recording_never_reaches_the_network() {
         let asr = HttpAsr::new(Backend::new("http://127.0.0.1:1/v1", "whisper", None), None);
-        let clip = Clip {
-            format: AudioFormat::Webm,
-            sample_rate_hz: 0,
-            channels: 0,
-            bytes: Vec::new(),
-        };
+        let clip = Clip { format: AudioFormat::Webm, sample_rate_hz: 0, channels: 0, bytes: Vec::new() };
         let error = asr.transcribe(clip).await.expect_err("empty must fail");
         assert!(matches!(error, VoiceError::BadAudio(_)), "{error:?}");
     }

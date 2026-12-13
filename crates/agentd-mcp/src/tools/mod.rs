@@ -1,18 +1,3 @@
-//! The tools, as plain Rust.
-//!
-//! Nothing here knows about MCP. The transport wraps these; the tests call them directly. That
-//! split is what lets the same verbs be reachable from a shell, from an MCP client, and
-//! from the voice bridge without three drifting implementations.
-//!
-//! The discipline every tool obeys:
-//!
-//! - **every motion has an end** — a target, a duration, or a refusal, never "go until further
-//!   notice";
-//! - **a failure says why** — the `Stop` reason plus a hint, so the model's next move is
-//!   informed rather than guessed;
-//! - **skill names come from the daemon** — `robot.policies` is the only authority on which
-//!   skills exist, because which skills exist is configuration now.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,9 +19,7 @@ mod motion;
 mod places;
 mod talk;
 
-pub use self::body::{
-    AutonomyArgs, FaceArgs, ModeArgs, PlayArgs, PostureArgs, SettleArgs, VolumeArgs,
-};
+pub use self::body::{AutonomyArgs, FaceArgs, ModeArgs, PlayArgs, PostureArgs, SettleArgs, VolumeArgs};
 pub use self::look::{HeadArgs, NO_OBSERVATION_TEXT, SeeArgs, WhereArgs};
 pub use self::motion::{DriveArgs, GotoArgs, ScanArgs, StepArgs};
 pub use self::places::PlaceArgs;
@@ -106,10 +89,7 @@ impl Tools {
     /// holding the lock across a network call would make the panel's status line wait for a TTS
     /// request.
     pub fn voice(&self) -> Voice {
-        self.voice
-            .read()
-            .map(|voice| voice.clone())
-            .unwrap_or_else(|_| Voice::silent())
+        self.voice.read().map(|voice| voice.clone()).unwrap_or_else(|_| Voice::silent())
     }
 
     /// The head's depth sensor.
@@ -123,104 +103,38 @@ impl Tools {
         }
     }
 
-    /// Run a tool by name, with arguments straight off the wire.
-    ///
-    /// Both the name and the arguments come from outside — a language model, a web page, an
-    /// MCP client — so neither is trusted. An unknown name and a malformed argument each
-    /// produce a sentence the caller can act on, because "tool crashed" teaches a model
-    /// nothing and tends to make it retry the same mistake.
+    /// Run a tool by name. Names and arguments come from outside, so a miss is a sentence the
+    /// caller can act on, never a crash.
     pub async fn call(&self, name: &str, args: Value) -> Output {
-        match name {
-            "observe" => match parsed("observe", args) {
-                Ok(args) => self.observe_with(args).await,
-                Err(output) => output,
-            },
-            "where" => match parsed("where", args) {
-                Ok(args) => self.where_is(args).await,
-                Err(output) => output,
-            },
-            "see" => match parsed("see", args) {
-                Ok(args) => self.see(args).await,
-                Err(output) => output,
-            },
-            "head" => match parsed("head", args) {
-                Ok(args) => self.head(args).await,
-                Err(output) => output,
-            },
-            "stop" => self.stop().await,
-            "scan" => match parsed("scan", args) {
-                Ok(args) => self.scan(args).await,
-                Err(output) => output,
-            },
-            "goto" => match parsed("goto", args) {
-                Ok(args) => self.goto(args).await,
-                Err(output) => output,
-            },
-            "place" => match parsed("place", args) {
-                Ok(args) => self.place(args).await,
-                Err(output) => output,
-            },
-            "step" => match parsed("step", args) {
-                Ok(args) => self.step(args).await,
-                Err(output) => output,
-            },
-            "drive" => match parsed("drive", args) {
-                Ok(args) => self.drive(args).await,
-                Err(output) => output,
-            },
-            "act" => match parsed("act", args) {
-                Ok(args) => self.act(args).await,
-                Err(output) => output,
-            },
-            "say" => match parsed("say", args) {
-                Ok(args) => self.say(args),
-                Err(output) => output,
-            },
-            "speak" => match parsed("speak", args) {
-                Ok(args) => self.speak(args).await,
-                Err(output) => output,
-            },
-            "settle" => match parsed("settle", args) {
-                Ok(args) => self.settle_body(args).await,
-                Err(output) => output,
-            },
-            "play" => match parsed("play", args) {
-                Ok(args) => self.play(args).await,
-                Err(output) => output,
-            },
-            "face" => match parsed("face", args) {
-                Ok(args) => self.face(args).await,
-                Err(output) => output,
-            },
-            "volume" => match parsed("volume", args) {
-                Ok(args) => self.volume(args).await,
-                Err(output) => output,
-            },
-            "posture" => match parsed("posture", args) {
-                Ok(args) => self.posture(args).await,
-                Err(output) => output,
-            },
-            "mode" => match parsed("mode", args) {
-                Ok(args) => self.drive_mode(args).await,
-                Err(output) => output,
-            },
-            "autonomy" => match parsed("autonomy", args) {
-                Ok(args) => self.autonomy(args).await,
-                Err(output) => output,
-            },
-            "wait" => match parsed("wait", args) {
-                Ok(args) => self.wait(args).await,
-                Err(output) => output,
-            },
-            "cancel" => match parsed("cancel", args) {
-                Ok(args) => self.cancel(args).await,
-                Err(output) => output,
-            },
-            other => Output::fail(format!(
-                "no tool `{other}`. this duck has: {}",
-                crate::catalog::names().join(", ")
-            )),
+        macro_rules! dispatch {
+            ($self:ident, $name:ident, $args:ident; $($tool:literal => $method:ident),* $(,)? ; sync $($stool:literal => $smethod:ident),* $(,)?) => {
+                match $name {
+                    $($tool => match parsed($tool, $args) {
+                        Ok(args) => $self.$method(args).await,
+                        Err(output) => output,
+                    },)*
+                    $($stool => match parsed($stool, $args) {
+                        Ok(args) => $self.$smethod(args),
+                        Err(output) => output,
+                    },)*
+                    other => Output::fail(format!(
+                        "no tool `{other}`. this duck has: {}",
+                        crate::catalog::names().join(", ")
+                    )),
+                }
+            };
         }
+        if name == "stop" {
+            return self.stop().await;
+        }
+        dispatch!(self, name, args;
+            "observe" => observe_with, "where" => where_is, "see" => see, "head" => head,
+            "scan" => scan, "goto" => goto, "place" => place, "step" => step, "drive" => drive,
+            "act" => act, "speak" => speak, "settle" => settle_body, "play" => play,
+            "face" => face, "volume" => volume, "posture" => posture, "mode" => drive_mode,
+            "autonomy" => autonomy, "wait" => wait, "cancel" => cancel;
+            sync "say" => say,
+        )
     }
 
     /// Give the first frames a moment.
@@ -243,8 +157,6 @@ impl Tools {
         }
         drop(policies);
 
-        // The skill list arrives on its own poll, and it is the one `act` is read against: a
-        // `do` refused here is a refusal the robot never saw.
         let mut skills = self.duck.skills_rx();
         let have_skills = skills.borrow().is_some();
         if !have_skills {
@@ -253,14 +165,14 @@ impl Tools {
     }
 }
 
-// ── results ──────────────────────────────────────────────────────────────────
-
 /// What a tool returns: prose a model can read, and pictures if there are any.
 #[derive(Debug, Clone)]
 pub struct Output {
     pub text: String,
     pub images: Vec<Image>,
     pub failed: bool,
+    /// A stable reason a reward can branch on without reading the sentence.
+    pub code: &'static str,
     /// The job a motion started, if this output is the receipt for one.
     pub job: Option<JobId>,
     /// The numbers behind the sentence, when the tool produced any.
@@ -297,29 +209,58 @@ impl Output {
             if let Some(job) = self.job {
                 map.insert("job".to_owned(), json!(job));
             }
+            map.insert("code".to_owned(), json!(self.code));
         }
         shape
     }
 
     pub fn ok(text: impl Into<String>) -> Self {
+        Self { text: text.into(), images: Vec::new(), failed: false, code: "ok", job: None, report: None, grid: None }
+    }
+
+    pub fn fail(text: impl Into<String>) -> Self {
+        let text = text.into();
         Self {
-            text: text.into(),
+            code: Self::classify(&text),
+            text,
             images: Vec::new(),
-            failed: false,
+            failed: true,
             job: None,
             report: None,
             grid: None,
         }
     }
 
-    pub fn fail(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            images: Vec::new(),
-            failed: true,
-            job: None,
-            report: None,
-            grid: None,
+    /// The reason, for a reward: `refused`, `invalid`, `unavailable`, `timeout`, or `failed`.
+    pub(crate) fn classify(text: &str) -> &'static str {
+        let said = text.trim_start();
+        let lower = said.to_ascii_lowercase();
+        if said.starts_with("the duck refused") || lower.contains("was refused") || lower.contains("refused: ") {
+            "refused"
+        } else if lower.starts_with("bad arguments")
+            || lower.contains(" off the scale")
+            || lower.contains(" is outside ")
+            || lower.contains("no skill")
+            || lower.contains("no sound")
+            || lower.contains("no place")
+        {
+            "invalid"
+        } else if lower.contains("no camera")
+            || lower.contains("error sending request")
+            || lower.contains("no depth sensor")
+            || lower.contains("no telemetry")
+            || lower.contains("has not published")
+            || lower.contains("no speaker")
+            || lower.contains("could not speak")
+            || lower.contains("nothing to say")
+            || lower.contains("no map")
+            || lower.contains("mapd")
+        {
+            "unavailable"
+        } else if lower.contains("timed out") || lower.contains("did not answer") {
+            "timeout"
+        } else {
+            "failed"
         }
     }
 
@@ -338,6 +279,7 @@ impl Output {
     pub fn motion(reached: bool, text: String) -> Self {
         let mut output = Self::ok(text);
         output.failed = !reached;
+        output.code = if reached { "ok" } else { "not_reached" };
         output
     }
 
@@ -373,23 +315,14 @@ fn images_json(images: &[Image]) -> Vec<Value> {
 
 #[cfg(not(feature = "camera"))]
 fn images_json(images: &[Image]) -> Vec<Value> {
-    if images.is_empty() {
-        Vec::new()
-    } else {
-        // Counting is all we can say; a caller that needs the bytes has to enable the camera.
-        vec![json!({ "count": images.len() })]
-    }
+    if images.is_empty() { Vec::new() } else { vec![json!({ "count": images.len() })] }
 }
 
 /// Parse a tool's arguments, turning a schema mismatch into something readable.
+#[allow(clippy::result_large_err)]
 fn parsed<T: DeserializeOwned>(name: &str, args: Value) -> Result<T, Output> {
-    let args = if args.is_null() {
-        Value::Object(Default::default())
-    } else {
-        args
-    };
-    serde_json::from_value(args)
-        .map_err(|error| Output::fail(format!("bad arguments for `{name}`: {error}")))
+    let args = if args.is_null() { Value::Object(Default::default()) } else { args };
+    serde_json::from_value(args).map_err(|error| Output::fail(format!("bad arguments for `{name}`: {error}")))
 }
 
 /// One line for a finished motion: what happened, or why it did not.
@@ -401,25 +334,16 @@ pub(crate) fn explain(report: &Report) -> String {
 }
 
 /// The voice bank, in the order the daemon spells it.
-pub const SOUNDS: [&str; 8] = [
-    "alarm", "greet", "inquire", "peck", "chirp", "coo", "wheee", "bwep",
-];
+pub const SOUNDS: [&str; 8] = ["alarm", "greet", "inquire", "peck", "chirp", "coo", "wheee", "bwep"];
 
 /// A sound name, parsed by the type that owns the spelling rather than by a second `match` that
 /// could drift from it. Case and surrounding space are forgiven; nothing else is.
 /// A daemon answer that may be a refusal, turned into the sentence a model can act on.
-pub(crate) fn told(
-    accepted: bool,
-    reason: Option<String>,
-    said: impl FnOnce() -> String,
-) -> Result<String, String> {
+pub(crate) fn told(accepted: bool, reason: Option<String>, said: impl FnOnce() -> String) -> Result<String, String> {
     if accepted {
         Ok(said())
     } else {
-        Err(format!(
-            "the duck refused: {}",
-            reason.unwrap_or_else(|| "it did not say why".to_owned())
-        ))
+        Err(format!("the duck refused: {}", reason.unwrap_or_else(|| "it did not say why".to_owned())))
     }
 }
 
@@ -439,8 +363,6 @@ pub(crate) fn report_text(report: &Report) -> String {
         report.travelled_m
     )
 }
-
-// ── arguments ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -494,4 +416,22 @@ pub struct WaitArgs {
 pub struct CancelArgs {
     /// The job to cancel. Omit it to cancel everything and stop the duck.
     pub job: Option<JobId>,
+}
+
+#[cfg(test)]
+mod code_tests {
+    use super::Output;
+
+    #[test]
+    fn the_reason_is_stable_for_a_reward() {
+        assert_eq!(Output::classify("the duck refused: fallen"), "refused");
+        assert_eq!(Output::classify("bad arguments for `goto`: missing x"), "invalid");
+        assert_eq!(Output::classify("no skill `dance` on this duck"), "invalid");
+        assert_eq!(Output::classify("this duck has no camera"), "unavailable");
+        assert_eq!(Output::classify("camera: http://x: error sending request"), "unavailable");
+        assert_eq!(Output::classify("step timed out after 2 s"), "timeout");
+        assert_eq!(Output::classify("something else went wrong"), "failed");
+        assert_eq!(Output::ok("fine").code, "ok");
+        assert_eq!(Output::motion(false, "gave up".to_owned()).code, "not_reached");
+    }
 }

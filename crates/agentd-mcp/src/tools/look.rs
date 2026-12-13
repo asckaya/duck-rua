@@ -17,8 +17,6 @@ pub const NO_OBSERVATION_TEXT: &str = "no robot.state frame yet — robotd may b
 const HEAD_SETTLE: Duration = Duration::from_millis(400);
 
 impl Tools {
-    // ── looking ──────────────────────────────────────────────────────────────
-
     /// Everything cheap, in one read. Never moves the robot.
     pub async fn observe(&self) -> Output {
         self.observe_with(ObserveArgs::default()).await
@@ -101,9 +99,7 @@ impl Tools {
     /// The map frame: survives reboots, and says when the robot does not know where it is.
     async fn where_in_map(&self) -> Output {
         let Some(map) = self.duck.map() else {
-            return Output::fail(
-                "this robot has no mapd: there is no map frame, only `odom`".to_owned(),
-            );
+            return Output::fail("this robot has no mapd: there is no map frame, only `odom`".to_owned());
         };
         match map.position(Duration::from_millis(600)).await {
             Ok(pose) => Output::ok(format!(
@@ -133,25 +129,15 @@ impl Tools {
     /// The head's four joints, straight. `robot.look` aims; this is the joint values themselves.
     pub async fn head(&self, args: HeadArgs) -> Output {
         self.warm().await;
-        let wanted = [
-            args.neck_pitch,
-            args.head_pitch,
-            args.head_yaw,
-            args.head_roll,
-        ];
+        let wanted = [args.neck_pitch, args.head_pitch, args.head_yaw, args.head_roll];
         if wanted.iter().all(Option::is_none) {
             return Output::fail(
                 "`head` needs at least one of `neck_pitch`, `head_pitch`, `head_yaw`, `head_roll` (radians)",
             );
         }
-        if wanted
-            .iter()
-            .flatten()
-            .any(|angle| !angle.is_finite() || angle.abs() > std::f64::consts::PI)
-        {
+        if wanted.iter().flatten().any(|angle| !angle.is_finite() || angle.abs() > std::f64::consts::PI) {
             return Output::fail("head angles are radians, and finite");
         }
-        // Omitted joints keep where they are: a target of all four absolute angles, not a delta.
         let mut current = [0.0; 4];
         if let (Some(state), Some(model)) = (self.duck.state(), self.duck.model()) {
             for (index, name) in model.head_joints.iter().enumerate() {
@@ -167,11 +153,7 @@ impl Tools {
                 }
             }
         }
-        let target: Vec<f64> = wanted
-            .iter()
-            .enumerate()
-            .map(|(slot, value)| value.unwrap_or(current[slot]))
-            .collect();
+        let target: Vec<f64> = wanted.iter().enumerate().map(|(slot, value)| value.unwrap_or(current[slot])).collect();
         let params = HeadParams {
             neck_pitch: target[0],
             head_pitch: target[1],
@@ -197,26 +179,12 @@ impl Tools {
                 if !(x.is_finite() && y.is_finite() && z.is_finite()) {
                     return Output::fail("the aim point is not finite");
                 }
-                match self
-                    .duck
-                    .look(LookParams {
-                        x,
-                        y,
-                        z,
-                        neck_pitch: args.neck_pitch.unwrap_or(0.0),
-                    })
-                    .await
-                {
+                match self.duck.look(LookParams { x, y, z, neck_pitch: args.neck_pitch.unwrap_or(0.0) }).await {
                     Ok(reached) => {
-                        // The joints are commanded, the servos are not there yet.
                         tokio::time::sleep(HEAD_SETTLE).await;
                         Some(format!(
                             "aimed at {x:+.2}, {y:+.2}, {z:+.2} m{}; ",
-                            if reached.clamped {
-                                " (out of reach: this is the closest gaze)"
-                            } else {
-                                ""
-                            }
+                            if reached.clamped { " (out of reach: this is the closest gaze)" } else { "" }
                         ))
                     }
                     Err(error) => {
@@ -233,9 +201,9 @@ impl Tools {
         };
         let pose = format!("{pose}{}", aimed.as_deref().unwrap_or(""));
         match self.eyes() {
-            None => Output::fail(format!(
-                "{pose}no camera configured: this process was started without a frame source"
-            )),
+            None => {
+                Output::fail(format!("{pose}no camera configured: this process was started without a frame source"))
+            }
             Some(eyes) => match eyes.capture().await {
                 Ok(image) => Output::ok(format!(
                     "{pose}head camera, {}x{}, {} kB",
@@ -253,11 +221,7 @@ impl Tools {
         let Ok(state) = self.duck.state().ok_or(()) else {
             return "pose unknown\n".to_owned();
         };
-        let age = self
-            .duck
-            .frame_age()
-            .map(|age| format!("{} ms", age.as_millis()))
-            .unwrap_or_else(|| "?".to_owned());
+        let age = self.duck.frame_age().map(|age| format!("{} ms", age.as_millis())).unwrap_or_else(|| "?".to_owned());
         format!(
             "pose x {:+.2} y {:+.2} yaw {:+.2} rad, robot t {:.1} s, frame {age} old\n",
             state.odom.position[0], state.odom.position[1], state.odom.yaw, state.t
@@ -287,8 +251,7 @@ fn grid_line(grid: &duck_ipc_proto::MapGridResult) -> String {
     if cells.is_empty() || grid.width == 0 || grid.height == 0 {
         return String::new();
     }
-    let share =
-        |wanted: char| cells.iter().filter(|cell| **cell == wanted).count() * 100 / cells.len();
+    let share = |wanted: char| cells.iter().filter(|cell| **cell == wanted).count() * 100 / cells.len();
     format!(
         "grid   {:.1} × {:.1} m, {}×{} cells at {:.2} m, {}% free, {}% occupied\n",
         grid.width as f64 * grid.res_m,

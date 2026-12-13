@@ -27,7 +27,9 @@ jobs:
         with:
           build-warnings: ""
       - run: cargo fmt --all -- --check
+      - run: cargo fmt --manifest-path crates/rua-native/Cargo.toml -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --manifest-path crates/rua-native/Cargo.toml -- -D warnings
       - run: cargo test --workspace --all-features
 
   features:
@@ -76,7 +78,6 @@ jobs:
           submodules: true
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - uses: astral-sh/setup-uv@v6
-      - run: cargo build -p agentd --features mcp && cargo build -p agentd-puppet
       - run: cd python/rua_env && uv sync --extra dev
       - run: cd python/rua_env && uv run ruff check . && uv run ruff format --check .
       - run: cd python/rua_env && uv run tach check

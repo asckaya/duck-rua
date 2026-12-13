@@ -19,8 +19,6 @@ use super::{Output, Tools, explain, report_text};
 const SCAN_IMAGES: usize = 4;
 
 impl Tools {
-    // ── moving ───────────────────────────────────────────────────────────────
-
     /// Turn in place through `steps` headings, taking a picture at each one.
     pub async fn scan(&self, args: ScanArgs) -> Output {
         self.warm().await;
@@ -28,36 +26,21 @@ impl Tools {
             return Output::fail("no telemetry yet");
         };
         let steps = args.steps.unwrap_or(4).clamp(1, 8);
-        let step_rad = args
-            .step_deg
-            .unwrap_or(90.0)
-            .clamp(-180.0, 180.0)
-            .to_radians();
-        let budget = args
-            .images
-            .unwrap_or(SCAN_IMAGES as u32)
-            .min(SCAN_IMAGES as u32) as usize;
+        let step_rad = args.step_deg.unwrap_or(90.0).clamp(-180.0, 180.0).to_radians();
+        let budget = args.images.unwrap_or(SCAN_IMAGES as u32).min(SCAN_IMAGES as u32) as usize;
         let shots = sample(steps, budget);
         let duck = self.duck.clone();
         let eyes = self.eyes();
         let start_yaw = state.odom.yaw;
         let sweep = Sweep {
-            start: (
-                state.odom.position[0],
-                state.odom.position[1],
-                state.odom.yaw,
-                state.t,
-            ),
+            start: (state.odom.position[0], state.odom.position[1], state.odom.yaw, state.t),
             start_yaw,
             steps,
             step_rad,
             shots,
             budget,
         };
-        self.launch("scan", move |lease| async move {
-            sweep.run(duck, eyes, lease).await
-        })
-        .await
+        self.launch("scan", move |lease| async move { sweep.run(duck, eyes, lease).await }).await
     }
 
     /// Start a motion and answer with its handle.
@@ -119,16 +102,7 @@ impl Tools {
         let duck = self.duck.clone();
         let law = Law::for_mode(self.duck.mode_name().as_deref().unwrap_or("walk"));
         self.launch("goto", move |lease| async move {
-            let report = motion::goto(
-                &duck,
-                x,
-                y,
-                yaw,
-                args.timeout_s.unwrap_or(WAIT_DEFAULT_S),
-                law,
-                &lease,
-            )
-            .await;
+            let report = motion::goto(&duck, x, y, yaw, args.timeout_s.unwrap_or(WAIT_DEFAULT_S), law, &lease).await;
             Output::motion(report.reached(), report_text(&report)).with_report(report)
         })
         .await
@@ -136,31 +110,15 @@ impl Tools {
 
     /// A map-frame point, expressed in odometry: the transform is the difference between the two
     /// poses of one instant, so both have to be the same instant.
-    async fn map_target(
-        &self,
-        x: f64,
-        y: f64,
-        yaw: Option<f64>,
-    ) -> Result<(f64, f64, Option<f64>), String> {
+    async fn map_target(&self, x: f64, y: f64, yaw: Option<f64>) -> Result<(f64, f64, Option<f64>), String> {
         let Some(map) = self.duck.map() else {
             return Err("this robot has no mapd: `goto` only knows `odom`".to_owned());
         };
         let Some(state) = self.duck.state() else {
             return Err("no telemetry yet".to_owned());
         };
-        let here = map
-            .position(Duration::from_millis(600))
-            .await
-            .map_err(|why| format!("map frame: {why}"))?;
-        Ok(map_to_odom(
-            state.odom.position[0],
-            state.odom.position[1],
-            state.odom.yaw,
-            &here,
-            x,
-            y,
-            yaw,
-        ))
+        let here = map.position(Duration::from_millis(600)).await.map_err(|why| format!("map frame: {why}"))?;
+        Ok(map_to_odom(state.odom.position[0], state.odom.position[1], state.odom.yaw, &here, x, y, yaw))
     }
 
     /// Drive at a fixed twist for a fixed time. Takes raw velocity, still has an end.
@@ -170,25 +128,14 @@ impl Tools {
             return self.drive_chunks(chunks).await;
         }
         if args.vx == 0.0 && args.vy == 0.0 && args.vyaw == 0.0 {
-            // Three defaults are a legal struct and a useless command: say which way rather than
-            // holding still for a second and reporting that it did.
-            return Output::fail(
-                "`drive` needs a direction: give at least one of `vx`, `vy`, `vyaw`",
-            );
+            return Output::fail("`drive` needs a direction: give at least one of `vx`, `vy`, `vyaw`");
         }
         let seconds = args.seconds.unwrap_or(1.0).clamp(0.1, 30.0);
-        let asked = MoveParams {
-            vx: args.vx,
-            vy: args.vy,
-            vyaw: args.vyaw,
-        };
-        // The corner where the request is not what the duck was told is the corner where a model
-        // learns to distrust this tool, so it is said out loud rather than silently rounded.
+        let asked = MoveParams { vx: args.vx, vy: args.vy, vyaw: args.vyaw };
         let (cmd, capped) = motion::cap(asked);
         let duck = self.duck.clone();
         self.launch("drive", move |lease| async move {
-            let report =
-                motion::move_for(&duck, cmd, Duration::from_secs_f64(seconds), &lease).await;
+            let report = motion::move_for(&duck, cmd, Duration::from_secs_f64(seconds), &lease).await;
             let text = if capped {
                 format!(
                     "{} — you asked for vx {:.2} vy {:.2} vyaw {:.2}; it was capped to vx {:.2} vy {:.2} vyaw {:.2}",
@@ -202,23 +149,13 @@ impl Tools {
                 )
             } else {
                 let hint = if report.stop == Stop::Stalled {
-                    // A fixed twist is not a closed loop: if it lands inside the gait floor the
-                    // duck stands there politely and this tool is the only thing that noticed.
-                    // The floor is a property of the body, so say where it is rather than
-                    // guessing why the caller picked a number.
                     "\nthis is a fixed twist: the legs ignore a command under their gait floor \
                      (0.15–0.20 m/s on the walking duck, 0.22–0.26 in the simulator). `step` \
                      closes the loop and floors the command for you"
                 } else {
                     ""
                 };
-                format!(
-                    "{}\ntravelled {:.3} m in {:.1} s{}",
-                    explain(&report),
-                    report.travelled_m,
-                    seconds,
-                    hint
-                )
+                format!("{}\ntravelled {:.3} m in {:.1} s{}", explain(&report), report.travelled_m, seconds, hint)
             };
             Output::motion(report.reached(), text).with_report(report)
         })
@@ -236,10 +173,7 @@ impl Tools {
         let mut said = Vec::with_capacity(chunks.len());
         for chunk in &chunks {
             let [vx, vy, vyaw, seconds] = *chunk;
-            if ![vx, vy, vyaw, seconds]
-                .iter()
-                .all(|value| value.is_finite())
-            {
+            if ![vx, vy, vyaw, seconds].iter().all(|value| value.is_finite()) {
                 return Output::fail("every chunk entry must be a finite number");
             }
             if !(0.05..=10.0).contains(&seconds) {
@@ -303,13 +237,8 @@ impl std::fmt::Debug for Sweep {
 
 impl Sweep {
     async fn run(&self, duck: Duck, eyes: Option<Arc<dyn Eyeball>>, lease: Lease) -> Output {
-        let (steps, step_rad, shots, budget, start_yaw) = (
-            self.steps,
-            self.step_rad,
-            &self.shots,
-            self.budget,
-            self.start_yaw,
-        );
+        let (steps, step_rad, shots, budget, start_yaw) =
+            (self.steps, self.step_rad, &self.shots, self.budget, self.start_yaw);
         let (start_x, start_y, start_yaw_line, start_t) = self.start;
         let mut lines = Vec::new();
         let mut images = Vec::new();
@@ -322,20 +251,14 @@ impl Sweep {
             let report = motion::run(
                 &duck,
                 motion::Target::heading(yaw),
-                Limits {
-                    timeout: Duration::from_secs(8),
-                    ..Default::default()
-                },
+                Limits { timeout: Duration::from_secs(8), ..Default::default() },
                 law,
                 &lease,
             )
             .await;
 
             if report.stop != Stop::Reached {
-                lines.push(format!(
-                    "step {index}: stopped turning — {}",
-                    explain(&report)
-                ));
+                lines.push(format!("step {index}: stopped turning — {}", explain(&report)));
                 break;
             }
 
@@ -354,28 +277,18 @@ impl Sweep {
                 images.push(image);
             }
 
-            // Finishing the last heading is what finishing the sweep means. An early break looked
-            // at part of the room, and calling that "reached" is a claim a caller cannot check.
             completed = index == steps;
         }
 
-        // The first line says what the sweep did, because a caller reads the first line and a
-        // list of headings with the verdict at the bottom reads as if it simply worked.
-        let origin = format!(
-            "from x {start_x:+.2} y {start_y:+.2} yaw {start_yaw_line:+.2} rad at robot t {start_t:.1} s"
-        );
+        let origin =
+            format!("from x {start_x:+.2} y {start_y:+.2} yaw {start_yaw_line:+.2} rad at robot t {start_t:.1} s");
         let headline = if completed {
-            format!(
-                "swept {steps} headings, {:.0}° apart, {origin}",
-                step_rad.to_degrees()
-            )
+            format!("swept {steps} headings, {:.0}° apart, {origin}", step_rad.to_degrees())
         } else {
             format!(
                 "{} of {steps} headings — {}",
                 lines.len().saturating_sub(1),
-                lines
-                    .last()
-                    .map_or("no heading reached", |line| line.as_str())
+                lines.last().map_or("no heading reached", |line| line.as_str())
             )
         };
         let mut text = format!("{headline}\n{}", lines.join("\n"));
@@ -387,10 +300,7 @@ impl Sweep {
             text.push_str("\n(no pictures — no camera on this robot, or none captured)");
         } else {
             let kb: usize = images.iter().map(|image| image.bytes.len()).sum::<usize>() / 1024;
-            text.push_str(&format!(
-                "\n{} picture(s), in the order above, ~{kb} kB total",
-                images.len()
-            ));
+            text.push_str(&format!("\n{} picture(s), in the order above, ~{kb} kB total", images.len()));
         }
         Output::motion(completed, text).with_images(images)
     }
@@ -406,12 +316,7 @@ fn sample(steps: u32, budget: usize) -> Vec<u32> {
         return Vec::new();
     }
     let kept = budget.min(steps as usize);
-    (0..kept)
-        // `k * steps / kept` spreads `kept` points over `steps`, 1-based, and never repeats while
-        // `kept <= steps`.
-        .map(|k| 1 + (k * steps as usize) / kept)
-        .map(|index| index as u32)
-        .collect()
+    (0..kept).map(|k| 1 + (k * steps as usize) / kept).map(|index| index as u32).collect()
 }
 
 #[cfg(test)]
@@ -420,7 +325,6 @@ mod tests {
 
     #[test]
     fn fewer_pictures_than_headings_are_spread_not_truncated() {
-        // Four headings, two pictures: opposite sides. The first two would be the same wall twice.
         assert_eq!(sample(4, 2), vec![1, 3]);
         assert_eq!(sample(8, 2), vec![1, 5]);
         assert_eq!(sample(8, 4), vec![1, 3, 5, 7]);
@@ -429,7 +333,6 @@ mod tests {
     #[test]
     fn as_many_pictures_as_headings_keeps_every_heading() {
         assert_eq!(sample(4, 4), vec![1, 2, 3, 4]);
-        // More budget than steps is not more pictures: there is nothing else to look at.
         assert_eq!(sample(3, 4), vec![1, 2, 3]);
     }
 
@@ -438,8 +341,6 @@ mod tests {
         assert_eq!(sample(4, 0), Vec::<u32>::new());
     }
 }
-
-// ── arguments ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -524,11 +425,7 @@ fn map_to_odom(
     let delta = oyaw - here.yaw;
     let (sin, cos) = delta.sin_cos();
     let (dx, dy) = (x - here.x, y - here.y);
-    (
-        cos.mul_add(dx, ox) - sin * dy,
-        sin.mul_add(dx, cos * dy) + oy,
-        yaw.map(|yaw| oyaw + (yaw - here.yaw)),
-    )
+    (cos.mul_add(dx, ox) - sin * dy, sin.mul_add(dx, cos * dy) + oy, yaw.map(|yaw| oyaw + (yaw - here.yaw)))
 }
 
 #[cfg(test)]
@@ -538,13 +435,7 @@ mod map_frame_tests {
 
     #[test]
     fn a_map_point_rotates_into_odometry() {
-        // No rotation between the frames, so the target is the map point plus the offset between
-        // where the duck stands in each: odom (3, 1) is map (0, 0), a map target is 4 m ahead.
-        let here = MapPose {
-            x: 0.0,
-            y: 0.0,
-            yaw: 0.0,
-        };
+        let here = MapPose { x: 0.0, y: 0.0, yaw: 0.0 };
         let (x, y, yaw) = map_to_odom(3.0, 1.0, 0.0, &here, 4.0, 1.0, Some(0.5));
         assert!((x - 7.0).abs() < 1e-9, "x was {x}");
         assert!((y - 2.0).abs() < 1e-9, "y was {y}");
@@ -553,13 +444,7 @@ mod map_frame_tests {
 
     #[test]
     fn a_heading_difference_turns_the_offset() {
-        // Odom yaw is a quarter turn ahead of the map yaw, so a target to the map's left is
-        // behind the duck in odom: (0, 1) turns into (−1, 0).
-        let here = MapPose {
-            x: 0.0,
-            y: 0.0,
-            yaw: 0.0,
-        };
+        let here = MapPose { x: 0.0, y: 0.0, yaw: 0.0 };
         let (x, y, _) = map_to_odom(0.0, 0.0, std::f64::consts::FRAC_PI_2, &here, 0.0, 1.0, None);
         assert!((x + 1.0).abs() < 1e-9, "x was {x}");
         assert!(y.abs() < 1e-9, "y was {y}");

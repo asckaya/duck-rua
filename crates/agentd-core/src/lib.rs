@@ -1,10 +1,3 @@
-//! Robot protocol, guards and closed-loop skills.
-//!
-//! Layering this workspace keeps: nothing in here knows what an HTTP request, a language model
-//! or an MCP tool is. It knows `robotd`'s wire format, what "safe to move" means, and how to
-//! hold a heading. That is what makes the whole thing testable against a fake robot and
-//! runnable on a board with no network.
-
 pub mod depth;
 pub mod duck;
 pub mod guard;

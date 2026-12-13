@@ -5,12 +5,14 @@ description = "Episode environments for MicroDuck's tool surface, for RL and eva
 requires-python = ">=3.12"
 dependencies = [
     "anyio>=4.12",
-    "httpx>=0.29",
     "msgspec>=0.19",
     "pydantic>=2.12",
 ]
 
 [project.optional-dependencies]
+perf = [
+    "uvloop>=0.21",
+]
 dev = [
     "pytest>=8.4",
     "pytest-xdist>=3.8",
@@ -19,14 +21,17 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/rua_env"]
+[tool.maturin]
+manifest-path = "../../crates/rua-native/Cargo.toml"
+python-source = "src"
+module-name = "rua_env.native"
+features = ["extension-module"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]

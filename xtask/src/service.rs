@@ -1,19 +1,9 @@
-//! Install, restart and read the log of the duck's `agentd` service.
-//!
-//! The unit is a *user* unit (`systemctl --user`), because the parts of the duck the panel uses
-//! belong to the account: the speaker is group `audio`, and the settings live in
-//! `~/.config/agentd/`. Linger is what keeps it running after the ssh session closes, and
-//! enabling it is the one step that may need a password — if polkit refuses, this says so
-//! instead of pretending to have done it.
-
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
 
-/// Two units: `panel` is the page's server and is what runs today; `listen` is the ears. They are
-/// separate processes because they fail differently.
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 pub enum Which {
     Panel,
@@ -45,7 +35,6 @@ impl Which {
 
 #[derive(clap::Args)]
 pub struct Service {
-    /// The duck, as `ssh` knows it.
     #[arg(long, default_value = "duck")]
     duck: String,
     #[command(subcommand)]
@@ -54,9 +43,7 @@ pub struct Service {
 
 #[derive(clap::Subcommand)]
 enum Action {
-    /// Copy the unit, enable it, start it, and turn linger on.
     Install {
-        /// `panel` (the page's server) or `listen` (the ears).
         #[arg(default_value = "panel")]
         which: Which,
     },
@@ -68,7 +55,6 @@ enum Action {
         #[arg(default_value = "panel")]
         which: Which,
     },
-    /// Follow the file the unit writes, last 40 lines first.
     Logs {
         #[arg(default_value = "panel")]
         which: Which,
@@ -77,7 +63,6 @@ enum Action {
         #[arg(default_value = "panel")]
         which: Which,
     },
-    /// Remove the unit; `~/agentd` and `~/.config/agentd` stay.
     Uninstall {
         #[arg(default_value = "panel")]
         which: Which,
@@ -100,18 +85,9 @@ pub fn run(root: &Path, options: Service) -> Result<()> {
             Ok(())
         }
         Action::Status { which } => {
-            remote(
-                &duck,
-                &format!(
-                    "systemctl --user --no-pager --lines=8 status {}.service",
-                    which.unit()
-                ),
-            )?;
+            remote(&duck, &format!("systemctl --user --no-pager --lines=8 status {}.service", which.unit()))?;
             Ok(())
         }
-        // The units append to a file because this board's journal is not persistent:
-        // `journalctl --user` on a fresh boot answers "No journal files were found", which is
-        // not a useful log.
         Action::Logs { which } => {
             say(format!("== following {}; ^C to stop", which.log()));
             let script = format!(
@@ -152,14 +128,10 @@ pub fn run(root: &Path, options: Service) -> Result<()> {
 }
 
 fn install(root: &Path, duck: &str, which: Which) -> Result<()> {
-    let unit = root
-        .join("deploy")
-        .join(format!("{}.service", which.unit()));
+    let unit = root.join("deploy").join(format!("{}.service", which.unit()));
     anyhow::ensure!(unit.is_file(), "no unit at {}", unit.display());
 
     say("== stopping anything started by hand");
-    // A process outside the unit would keep the port and the speaker, and the unit would restart
-    // forever against "address already in use".
     remote(
         duck,
         &format!(
@@ -174,10 +146,7 @@ fn install(root: &Path, duck: &str, which: Which) -> Result<()> {
     let status = Command::new("scp")
         .arg("-q")
         .arg(&unit)
-        .arg(format!(
-            "{duck}:.config/systemd/user/{}.service",
-            which.unit()
-        ))
+        .arg(format!("{duck}:.config/systemd/user/{}.service", which.unit()))
         .status()
         .context("scp is not on the path")?;
     anyhow::ensure!(status.success(), "copying {} failed", unit.display());
@@ -195,10 +164,7 @@ fn install(root: &Path, duck: &str, which: Which) -> Result<()> {
     )?;
 
     say("== linger (runs after the ssh session ends, and at boot)");
-    if remote(
-        duck,
-        "loginctl show-user \"$(id -un)\" | grep -q \"Linger=yes\"",
-    )? {
+    if remote(duck, "loginctl show-user \"$(id -un)\" | grep -q \"Linger=yes\"")? {
         say("already on");
     } else if remote(duck, "loginctl enable-linger \"$(id -un)\" 2>/dev/null")? {
         say("on");
@@ -212,25 +178,16 @@ fn install(root: &Path, duck: &str, which: Which) -> Result<()> {
     match which {
         Which::Panel => {
             say("== panel");
-            remote(
-                duck,
-                "hostname -I 2>/dev/null | cut -d\" \" -f1 | sed \"s|^|  http://|; s|$|:8770|\"",
-            )?;
+            remote(duck, "hostname -I 2>/dev/null | cut -d\" \" -f1 | sed \"s|^|  http://|; s|$|:8770|\"")?;
         }
         Which::Listen => {
             say("== ears; the log is where a heard word lands");
-            remote(
-                duck,
-                "tail -n 5 ~/agentd/listen.log 2>/dev/null || echo \"  (nothing logged yet)\"",
-            )?;
+            remote(duck, "tail -n 5 ~/agentd/listen.log 2>/dev/null || echo \"  (nothing logged yet)\"")?;
         }
     }
     Ok(())
 }
 
-/// Everything runs as the duck's own login account, whatever it is called: the script goes in on
-/// stdin, so quoting stops being a problem the moment it starts being one. The answer is whether
-/// the duck said yes — a question like "is linger already on?" is asked this way.
 fn remote(duck: &str, script: &str) -> Result<bool> {
     ssh(duck, script, false)
 }
@@ -249,11 +206,7 @@ fn ssh(duck: &str, script: &str, terminal: bool) -> Result<bool> {
         .stderr(Stdio::inherit())
         .spawn()
         .context("ssh is not on the path")?;
-    child
-        .stdin
-        .as_mut()
-        .context("no stdin for ssh")?
-        .write_all(script.as_bytes())?;
+    child.stdin.as_mut().context("no stdin for ssh")?.write_all(script.as_bytes())?;
     Ok(child.wait()?.success())
 }
 

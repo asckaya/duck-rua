@@ -1,58 +1,75 @@
-"""Concurrent episodes: the unit an RL rollout group occupies."""
+"""Many environments, one event loop."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from pathlib import Path
+import asyncio
+from typing import Any
 
-import anyio
-
-from .env import DuckEnv
-from .models import Task, ToolResult
+from .env import DuckEnv, Pose
+from .models import Episode, StepResult, Task, ToolResult
 
 
-async def _fan[T](envs: list[DuckEnv], action: Callable[[DuckEnv], Awaitable[T]]) -> list[T]:
-    """Run `action` on every env at once, and return the answers in slot order."""
-    answers: dict[int, T] = {}
-
-    async with anyio.create_task_group() as group:
-
-        async def one(index: int, env: DuckEnv) -> None:
-            answers[index] = await action(env)
-
-        for index, env in enumerate(envs):
-            group.start_soon(one, index, env)
-    return [answers[index] for index in range(len(envs))]
+async def _fan(envs: list[DuckEnv], call: Any) -> list[Any]:
+    return await asyncio.gather(*(call(env) for env in envs))
 
 
 class EnvPool:
-    """`n` independent duck environments, reset together, used together.
-
-    Every slot owns its own processes, and the fan-out is a task group rather than threads: a
-    slow `wait` in one slot parks that coroutine, not the other fifteen.
-    """
-
-    def __init__(self, n: int, root: Path, *, speed: float = 5.0, task: Task | None = None) -> None:
+    def __init__(
+        self,
+        n: int,
+        *,
+        speed: float = 5.0,
+        task: Task | None = None,
+        tasks: list[Task] | None = None,
+        seed: int | None = None,
+        start: Pose = (0.0, 0.0, 0.0),
+        spread: Pose = (0.0, 0.0, 0.0),
+        timeout_s: float | None = None,
+        tools: str = "all",
+        brief: bool = False,
+    ) -> None:
         self.n = n
-        self._envs = [DuckEnv(root / f"worker-{i}", speed=speed, task=task) for i in range(n)]
+        self._envs = [
+            DuckEnv(
+                speed=speed,
+                task=(tasks[i % len(tasks)] if tasks else task),
+                seed=None if seed is None else seed + i,
+                start=start,
+                spread=spread,
+                timeout_s=timeout_s,
+                tools=tools,
+                brief=brief,
+            )
+            for i in range(n)
+        ]
 
-    async def reset(self) -> list[ToolResult]:
+    async def reset(self) -> list[dict[str, Any]]:
         return await _fan(self._envs, DuckEnv.reset)
 
-    async def step(self, forward: float = 0.0) -> list[ToolResult]:
-        return await _fan(self._envs, lambda env: env.step(forward=forward))
+    async def step(
+        self,
+        forward: float = 0.0,
+        left: float = 0.0,
+        turn: float = 0.0,
+        *,
+        wait: bool = True,
+    ) -> list[ToolResult]:
+        return await _fan(self._envs, lambda env: env.step(forward=forward, left=left, turn=turn, wait=wait))
+
+    async def step_tool(self, tool: str, **arguments: Any) -> list[StepResult]:
+        return await _fan(self._envs, lambda env: env.step_tool(tool, **arguments))
+
+    async def call(self, tool: str, **arguments: Any) -> list[ToolResult]:
+        return await _fan(self._envs, lambda env: env.call(tool, **arguments))
+
+    async def episodes(self) -> list[Episode]:
+        return await _fan(self._envs, DuckEnv.finished)
 
     async def rewards(self) -> list[float]:
         return await _fan(self._envs, DuckEnv.reward)
 
     async def close(self) -> None:
         await _fan(self._envs, DuckEnv.close)
-
-    def __len__(self) -> int:
-        return self.n
-
-    def __iter__(self):
-        return iter(self._envs)
 
     async def __aenter__(self) -> EnvPool:
         await self.reset()

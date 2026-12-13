@@ -1,4 +1,7 @@
 /target
+/crates/rua-native/target
+# The maturin build for the local editable install.
+/python/rua_env/src/rua_env/*.so
 # The simulator's python venv and the panel's node_modules are tools, not source.
 /sim/.venv
 **/.venv

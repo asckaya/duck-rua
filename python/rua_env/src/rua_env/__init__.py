@@ -1,16 +1,10 @@
-"""MicroDuck's tool surface as episodes.
-
-The duck is a process: `agentd serve --mcp` speaks JSON-RPC on stdin/stdout, and the fake duck
-(`puppet`) or the MuJoCo stack answers behind it. This package owns the process lifetime and
-gives a training loop `reset()` / `call()` / `reward()` — nothing about the robot's semantics is
-re-implemented here.
-"""
+"""MicroDuck's tool surface as episodes: the fake duck and its tools in this process."""
 
 from .checks import CHECKS, REWARDS, register_check, register_reward
 from .duck import Duck
 from .env import DuckEnv
-from .farm import FakeFarm
-from .models import Episode, Step, Task, ToolResult
+from .messages import chat_tools, episode_messages, initial_messages
+from .models import Episode, Image, Step, StepResult, Task, ToolResult
 from .pool import EnvPool
 from .tasks import load_task, task_from_mapping
 
@@ -21,12 +15,24 @@ __all__ = [
     "DuckEnv",
     "EnvPool",
     "Episode",
-    "FakeFarm",
+    "Image",
     "Step",
+    "StepResult",
     "Task",
     "ToolResult",
+    "chat_tools",
+    "episode_messages",
+    "initial_messages",
     "load_task",
     "register_check",
     "register_reward",
     "task_from_mapping",
 ]
+
+
+def __getattr__(name: str) -> object:
+    if name == "Native":
+        from .native import Native
+
+        return Native
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

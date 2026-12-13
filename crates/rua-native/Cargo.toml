@@ -1,0 +1,25 @@
+[package]
+name = "rua-native"
+description = "The in-process backend for rua_env: the fake duck and the tools, without a process"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[lib]
+name = "native"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+agentd-core = { path = "../agentd-core" }
+agentd-mcp = { path = "../agentd-mcp", features = ["schema"] }
+agentd-test-support = { path = "../agentd-test-support" }
+pyo3 = "0.30"
+pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
+serde_json = "1"

@@ -7,13 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Why this is its own crate: `sherpa-onnx` links a C library, and everything else in this
-# workspace cross-compiles from a Mac with nothing but `rustup target add`. Keeping the C in one
-# crate keeps that true for the crates that matter on a board without a compiler.
-#
-# Static, not shared: in shared mode the binary needs a runtime search path, and the flag that
-# sets it is scoped to the crate that emits it, so `agentd` came out with no LC_RPATH and would
-# not start. Static costs link time and about 35 MB of executable, and leaves one file to ship.
 [dependencies]
 sherpa-onnx = { version = "2.0.4", default-features = false, features = ["static"] }
 

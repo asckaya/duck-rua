@@ -1,8 +1,3 @@
-//! The verbs, one file each, so a command's body sits beside the feature gate that compiles it.
-//!
-//! `main` keeps the parse, the top-level `match` and the glue every verb shares; what each arm
-//! does lives here.
-
 mod one_shot;
 mod serve;
 #[cfg(feature = "think")]

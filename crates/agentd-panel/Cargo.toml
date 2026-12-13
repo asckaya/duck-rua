@@ -9,7 +9,6 @@ publish.workspace = true
 
 [features]
 default = []
-# The MCP surface shares the panel's listener, so a phone and a browser have one address.
 http = ["agentd-mcp/http"]
 
 [dependencies]

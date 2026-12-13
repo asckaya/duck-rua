@@ -1,12 +1,9 @@
-//! `think`: the duck's own loop, one action per turn, no MCP host involved.
-
 use std::process::ExitCode;
 
 use agentd_core::Voice;
 
 use crate::{connect, settings, wait_for_first_frame};
 
-/// One goal, one turn at a time, printed as it happens.
 pub(crate) async fn think(
     socket: &std::path::Path,
     tof: &std::path::Path,
@@ -34,19 +31,11 @@ pub(crate) async fn think(
     let tools = Arc::new(agentd_mcp::tools::Tools::new(
         duck,
         Voice::silent(),
-        agentd_mcp::vision::eyes(
-            &config.camera.url,
-            config.camera.width,
-            config.camera.degrade,
-        ),
+        agentd_mcp::vision::eyes(&config.camera.url, config.camera.width, config.camera.degrade),
         agentd_core::Tof::open(tof),
     ));
 
     let mut brain = agentd_mcp::think::Brain::new(llm, tools);
-    brain
-        .ask_with(goal, |event| {
-            println!("{}", agentd_mcp::think::render(&event))
-        })
-        .await;
+    brain.ask_with(goal, |event| println!("{}", agentd_mcp::think::render(&event))).await;
     Ok(ExitCode::SUCCESS)
 }

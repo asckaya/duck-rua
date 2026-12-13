@@ -1,15 +1,8 @@
-# What this repository is willing to ship.
-#
-# The robot is a closed appliance that runs a language model with a microphone and a camera in
-# somebody's living room, so the interesting checks are the advisory database and the licence
-# list, not duplicate versions.
 
 [advisories]
 yanked = "warn"
 
 [licenses]
-# Permissive, plus the two copyleft licences that appear in the tree as build dependencies of
-# permissively-licensed crates. Anything else is a conversation, not a build failure to silence.
 allow = [
     "MIT",
     "MIT-0",
@@ -23,17 +16,12 @@ allow = [
     "CC0-1.0",
     "Unlicense",
     "CDLA-Permissive-2.0",
-    # `jpeg-encoder` carries the IJG's own terms on top of MIT/Apache-2.0 (its arithmetic coder is
-    # the IJG's); `libbz2-rs-sys` is a pure-Rust port of bzip2 and keeps its licence identifier.
     "IJG",
     "bzip2-1.0.6",
 ]
 confidence-threshold = 0.9
 
 [bans]
-# Every version in this workspace is written once, in the root `Cargo.toml`, and inherited. The
-# wildcard check cannot see through inheritance and would flag all of it, so the check that
-# matters here is `workspace-dependencies`: a crate must not name a version of its own.
 multiple-versions = "warn"
 wildcards = "allow"
 workspace-dependencies = { unused = "allow" }

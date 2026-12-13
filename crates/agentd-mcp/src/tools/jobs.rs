@@ -13,7 +13,6 @@ impl Tools {
         let seconds = budget.as_secs_f64();
         match self.jobs.wait(args.job, budget).await {
             Waited::Finished(status) => match status.state {
-                // Moved, not cloned: `wait` already handed us the only copy that matters.
                 JobState::Done(finished) => {
                     let mut output = finished.output;
                     if let Some(report) = finished.report {
@@ -35,8 +34,6 @@ impl Tools {
                     status.elapsed_ms as f64 / 1000.0
                 )),
             },
-            // An id we have never seen will never finish, and telling a model to wait longer
-            // for it is telling it to spend its remaining steps on nothing.
             Waited::Missing => match args.job {
                 Some(job) => Output::fail(format!(
                     "no job {job} on this duck: it remembers the last few, and ids that were \
@@ -58,8 +55,6 @@ impl Tools {
             None => "every job".to_owned(),
         };
         self.jobs.cancel(args.job).await;
-        // Cancelling one job must not stop a different one that is still walking: a queued job
-        // has no twist of its own, and stopping the holder on its behalf would be a surprise.
         if args.job.is_some() {
             return Output::ok(format!("cancelled {what}"));
         }

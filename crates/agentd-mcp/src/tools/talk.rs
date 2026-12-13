@@ -19,22 +19,14 @@ impl Tools {
             return Output::fail("there is nothing to say");
         }
         match speaker.say(voice.tts.as_ref(), text).await {
-            Ok(spoken) => Output::ok(format!(
-                "said it: {} bytes, {} ms",
-                spoken.bytes,
-                spoken.took.as_millis()
-            )),
+            Ok(spoken) => Output::ok(format!("said it: {} bytes, {} ms", spoken.bytes, spoken.took.as_millis())),
             Err(error) => Output::fail(format!("could not speak: {error}")),
         }
     }
 
     pub fn say(&self, args: SayArgs) -> Output {
         match sound_tag(&args.tag) {
-            None => Output::fail(format!(
-                "no sound `{}`. The bank is: {}",
-                args.tag,
-                SOUNDS.join(", ")
-            )),
+            None => Output::fail(format!("no sound `{}`. The bank is: {}", args.tag, SOUNDS.join(", "))),
             Some(tag) => match self.duck.say(tag) {
                 Ok(()) => Output::ok(format!("played `{}`", tag.as_str())),
                 Err(error) => Output::fail(format!("could not play a sound: {error}")),

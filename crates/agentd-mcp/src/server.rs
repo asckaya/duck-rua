@@ -1,17 +1,9 @@
-//! The MCP face: the same verbs, published over stdio.
-//!
-//! The table in [`crate::catalog`] is the only place a name or a description is written. This
-//! Deriving either from `#[tool]` attributes on methods would make every tool exist three times —
-//! a method, an attribute, and a line in the client's config — and the three can disagree
-//! silently. Publishing the table keeps the MCP surface a view of one data structure, so the
-//! model-facing descriptions cannot drift from the ones the built-in loop uses.
-
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeResult,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::stdio;
@@ -22,8 +14,6 @@ use crate::catalog;
 use crate::tools::{Output, Tools};
 use crate::vision::encode;
 
-/// Read once by a model at `initialize`, so it has to say what the duck is and what the two
-/// rules are that the tool descriptions assume.
 const INSTRUCTIONS: &str = "\
 You are driving a small four-legged robot duck. It walks, it has a head camera, and it has a \
 set of scripted skills whose names you must read from `observe` rather than guess.
@@ -46,14 +36,23 @@ what to do next rather than chaining motions blind.";
 #[derive(Debug, Clone)]
 pub struct AgentdServer {
     tools: Arc<Tools>,
+    enabled: Arc<Vec<&'static str>>,
+    brief: bool,
 }
 
 impl AgentdServer {
     pub fn new(tools: Arc<Tools>) -> Self {
-        Self { tools }
+        Self { tools, enabled: Arc::new(catalog::names()), brief: false }
     }
 
-    /// Answer MCP requests on stdin/stdout until the client goes away.
+    pub fn with_tools(self, enabled: Vec<&'static str>) -> Self {
+        Self { enabled: Arc::new(enabled), ..self }
+    }
+
+    pub fn with_brief(self, brief: bool) -> Self {
+        Self { brief, ..self }
+    }
+
     pub async fn serve_stdio(self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let service = self.serve(stdio()).await?;
         service.waiting().await?;
@@ -61,20 +60,18 @@ impl AgentdServer {
     }
 }
 
-/// The same tools over streamable HTTP, mounted at `/mcp`.
-///
-/// A child process on the same machine can speak stdio, but a phone, a second robot or a hosted
-/// assistant cannot: they need a URL. Sessions are kept because a client that negotiates before
-/// `2026-07-28` expects one, and `json_response` is on so a single-shot `tools/call` comes back
-/// as plain JSON rather than an event stream — easier for `curl`, and the twenty-two tools never emit
-/// progress notifications mid-call.
-///
-/// Host checking is rmcp's defence against DNS rebinding, and it only accepts loopback by
-/// default. That is the right default for a robot: reaching it from the LAN is a decision the
-/// owner makes with `[panel] hosts` in the settings, not something that happens because the bind
-/// address happened to be `0.0.0.0`.
 #[cfg(feature = "http")]
 pub fn streamable_http(tools: Arc<Tools>, hosts: &[String]) -> axum::Router {
+    streamable_http_with(tools, hosts, catalog::names(), false)
+}
+
+#[cfg(feature = "http")]
+pub fn streamable_http_with(
+    tools: Arc<Tools>,
+    hosts: &[String],
+    enabled: Vec<&'static str>,
+    brief: bool,
+) -> axum::Router {
     use rmcp::transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     };
@@ -82,52 +79,57 @@ pub fn streamable_http(tools: Arc<Tools>, hosts: &[String]) -> axum::Router {
     let mut config = StreamableHttpServerConfig::default();
     config.json_response = true;
     config.allowed_hosts = crate::allowed_hosts(hosts);
+    let enabled = Arc::new(enabled);
 
     let service = StreamableHttpService::new(
-        move || Ok(AgentdServer::new(Arc::clone(&tools))),
+        move || Ok(AgentdServer::new(Arc::clone(&tools)).with_tools((*enabled).clone()).with_brief(brief)),
         Arc::new(LocalSessionManager::default()),
         config,
     );
     axum::Router::new().route("/mcp", axum::routing::any_service(service))
 }
 
-/// Serve the tools over streamable HTTP and nothing else, for a duck whose panel is
-/// somewhere else (or not built at all).
 #[cfg(feature = "http")]
-pub async fn serve_http(
+pub async fn serve_http(tools: Arc<Tools>, hosts: &[String], addr: std::net::SocketAddr) -> std::io::Result<()> {
+    serve_http_with(tools, hosts, addr, catalog::names(), false).await
+}
+
+#[cfg(feature = "http")]
+pub async fn serve_http_with(
     tools: Arc<Tools>,
     hosts: &[String],
     addr: std::net::SocketAddr,
+    enabled: Vec<&'static str>,
+    brief: bool,
 ) -> std::io::Result<()> {
-    let app = streamable_http(tools, hosts);
+    let app = streamable_http_with(tools, hosts, enabled, brief);
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    // The address we actually got: `:0` is a legitimate request.
     let bound = listener.local_addr()?;
     println!("tools: http://{bound}/mcp");
     axum::serve(listener, app).await
 }
 
-/// The published tool list, built from the catalog.
-///
-/// Built once: `list_tools` can arrive on every client handshake, and twenty-two schemas are a
-/// constant. The clone below is a `Cow` bump per name plus the schema maps — 18 µs versus the
-/// 61 µs it takes to generate them.
 pub fn tools() -> Vec<Tool> {
-    static TOOLS: OnceLock<Vec<Tool>> = OnceLock::new();
-    TOOLS
-        .get_or_init(|| {
-            catalog::CATALOG
-                .iter()
-                .map(|tool| {
-                    let schema = match (tool.schema)() {
-                        Value::Object(map) => map,
-                        _ => serde_json::Map::new(),
-                    };
-                    Tool::new(tool.name, tool.description, schema)
-                })
-                .collect()
+    tools_for(&catalog::names(), false)
+}
+
+fn tools_for(names: &[&'static str], brief: bool) -> Vec<Tool> {
+    catalog::CATALOG
+        .iter()
+        .filter(|tool| names.contains(&tool.name))
+        .map(|tool| {
+            let schema = match (tool.schema)() {
+                Value::Object(map) => map,
+                _ => serde_json::Map::new(),
+            };
+            let description = if brief {
+                tool.description.split_once(". ").map_or(tool.description, |(first, _)| first)
+            } else {
+                tool.description
+            };
+            Tool::new(tool.name, description, schema)
         })
-        .clone()
+        .collect()
 }
 
 impl ServerHandler for AgentdServer {
@@ -142,7 +144,7 @@ impl ServerHandler for AgentdServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(tools()))
+        Ok(ListToolsResult::with_all_items(tools_for(&self.enabled, self.brief)))
     }
 
     async fn call_tool(
@@ -150,25 +152,42 @@ impl ServerHandler for AgentdServer {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        let name: &str = request.name.as_ref();
+        if !self.enabled.contains(&name) {
+            return Err(ErrorData::invalid_params(format!("tool `{name}` is not enabled on this server"), None));
+        }
         let args = request.arguments.map(Value::Object).unwrap_or(Value::Null);
         let output = self.tools.call(&request.name, args).await;
         Ok(result(output).into())
     }
 }
 
-/// A tool result is a prose answer plus, sometimes, a picture.
-///
-/// A tool that ran and did not succeed is `error`, not a protocol error: the model needs to
-/// read the sentence, and a JSON-RPC fault carries no content to read.
 fn result(output: Output) -> CallToolResult {
     let mut content = Vec::with_capacity(1 + output.images.len());
     content.push(ContentBlock::text(output.text));
     for image in &output.images {
         content.push(ContentBlock::image(encode(image), image.mime));
     }
-    if output.failed {
-        CallToolResult::error(content)
-    } else {
-        CallToolResult::success(content)
+    let structured = serde_json::json!({
+        "code": output.code,
+        "failed": output.failed,
+        "job": output.job,
+    });
+    let mut result = if output.failed { CallToolResult::error(content) } else { CallToolResult::success(content) };
+    result.structured_content = Some(structured);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_brief_description_is_shorter_but_still_a_sentence() {
+        let length = |tool: &Tool| tool.description.as_deref().map_or(0, str::len);
+        let full: usize = tools_for(&catalog::names(), false).iter().map(length).sum();
+        let brief: usize = tools_for(&catalog::names(), true).iter().map(length).sum();
+        assert!(brief < full / 2, "brief {brief} vs full {full}");
+        assert!(tools_for(&catalog::names(), true).iter().all(|tool| length(tool) > 0));
     }
 }

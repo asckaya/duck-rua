@@ -1,9 +1,4 @@
-"""Built-in success checks and rewards, and the registries a training repo extends.
-
-A task file is TOML, which is data; a check is a function, which is code. The registry is the
-bridge: `[success] check = "pose_within"` names a function, and `register_check` is how a training
-repo adds its own without forking this package.
-"""
+"""Built-in success checks and rewards, and the registries a training repo extends."""
 
 from __future__ import annotations
 
@@ -25,9 +20,7 @@ def register_reward(name: str, reward: Reward) -> None:
 
 
 def _pose(episode: Episode) -> dict[str, float] | None:
-    if episode.observation is None:
-        return None
-    pose = episode.observation.get("pose")
+    pose = (episode.observation or {}).get("pose")
     return pose if isinstance(pose, dict) else None
 
 
@@ -42,12 +35,10 @@ def text_contains(episode: Episode, args: dict[str, Any]) -> bool:
 
 
 def pose_within(episode: Episode, args: dict[str, Any]) -> bool:
-    """The final pose is within `radius` metres of `(x, y)`, in the observation's own frame."""
     pose = _pose(episode)
     if pose is None:
         return False
-    radius = float(args.get("radius", 0.1))
-    return math.dist((pose["x"], pose["y"]), (float(args["x"]), float(args["y"]))) <= radius
+    return math.dist((pose["x"], pose["y"]), (float(args["x"]), float(args["y"]))) <= float(args.get("radius", 0.1))
 
 
 def reached(episode: Episode, _: dict[str, Any]) -> bool:
@@ -71,6 +62,5 @@ register_check("text_contains", text_contains)
 register_check("pose_within", pose_within)
 register_check("reached", reached)
 register_check("used", used)
-
 register_reward("success", success)
 register_reward("success_minus_steps", success_minus_steps)

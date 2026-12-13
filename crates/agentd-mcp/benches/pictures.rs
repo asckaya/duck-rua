@@ -1,9 +1,3 @@
-//! What one camera frame costs to turn into something a model can look at.
-//!
-//! Every viewer on the panel pays this per frame, and so does every `see`. `frames/camera.png`
-//! is a 360×640 gradient — the shape `mediad` actually serves — so the numbers describe the
-//! decode, the bilinear scale and the JPEG encode, not a toy.
-
 use std::hint::black_box;
 
 use agentd_mcp::vision::shrink_png;

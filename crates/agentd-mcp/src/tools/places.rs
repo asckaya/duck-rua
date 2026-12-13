@@ -1,9 +1,3 @@
-//! Named places: a pose with a word attached, kept between sessions.
-//!
-//! A map-frame point outlives a reboot; an odom point does not. A place therefore records the
-//! frame it was saved in and is refused when that frame is not available now — a "kitchen" that
-//! silently resolves to wherever the robot booted is worse than one that says it is gone.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -33,28 +27,19 @@ pub(crate) fn places_file() -> Result<PathBuf, String> {
 }
 
 fn load(path: &PathBuf) -> Places {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
 fn save(path: &PathBuf, places: &Places) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|error| format!("could not create {}: {error}", parent.display()))?;
     }
-    let text = serde_json::to_string_pretty(places)
-        .map_err(|error| format!("could not write places: {error}"))?;
-    std::fs::write(path, text)
-        .map_err(|error| format!("could not write {}: {error}", path.display()))
+    let text = serde_json::to_string_pretty(places).map_err(|error| format!("could not write places: {error}"))?;
+    std::fs::write(path, text).map_err(|error| format!("could not write {}: {error}", path.display()))
 }
 
 fn now_s() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or(0)
 }
 
 impl Tools {
@@ -107,11 +92,7 @@ impl Tools {
                         },
                     },
                     "odom" => match self.duck.state() {
-                        Some(state) => (
-                            state.odom.position[0],
-                            state.odom.position[1],
-                            state.odom.yaw,
-                        ),
+                        Some(state) => (state.odom.position[0], state.odom.position[1], state.odom.yaw),
                         None => return Output::fail("no telemetry yet"),
                     },
                     other => {
@@ -120,13 +101,7 @@ impl Tools {
                 };
                 places.insert(
                     name.to_owned(),
-                    Place {
-                        frame: frame.to_owned(),
-                        x: here.0,
-                        y: here.1,
-                        yaw: here.2,
-                        saved_at: now_s(),
-                    },
+                    Place { frame: frame.to_owned(), x: here.0, y: here.1, yaw: here.2, saved_at: now_s() },
                 );
                 match save(&path, &places) {
                     Ok(()) => Output::ok(format!(
@@ -161,9 +136,7 @@ impl Tools {
                     return Output::fail(format!("no place `{name}`. Saved: {known}"));
                 };
                 if place.frame == "map" && self.duck.map().is_none() {
-                    return Output::fail(format!(
-                        "`{name}` was saved in the map frame, and this robot has no mapd"
-                    ));
+                    return Output::fail(format!("`{name}` was saved in the map frame, and this robot has no mapd"));
                 }
                 self.goto(GotoArgs {
                     x: place.x,
@@ -174,9 +147,7 @@ impl Tools {
                 })
                 .await
             }
-            other => Output::fail(format!(
-                "no place action `{other}`. The four are: remember, forget, list, goto"
-            )),
+            other => Output::fail(format!("no place action `{other}`. The four are: remember, forget, list, goto")),
         }
     }
 }

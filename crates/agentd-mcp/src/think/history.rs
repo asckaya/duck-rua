@@ -1,14 +1,7 @@
 use serde_json::Value;
 
-/// Messages kept between turns. Older ones are dropped from the front, never the system prompt:
-/// the transcript is context for the conversation, not a log.
 const HISTORY: usize = 24;
 
-/// Drop the middle of a transcript, never the first message.
-///
-/// The cut lands on a turn boundary. Cutting anywhere would eventually leave a tool result in
-/// the tail whose `tool_calls` message had been dropped, and every OpenAI-shaped API refuses a
-/// transcript like that — the whole conversation stops working, not just the torn turn.
 pub(super) fn trim(history: &mut Vec<Value>) {
     if history.len() <= HISTORY {
         return;
@@ -19,7 +12,6 @@ pub(super) fn trim(history: &mut Vec<Value>) {
         cut += 1;
     }
     if cut >= history.len() {
-        // Nothing but the tail of a turn to keep: drop from the oldest full turn instead.
         cut = history.len() - keep;
     }
     let tail = history.split_off(cut);
@@ -27,23 +19,12 @@ pub(super) fn trim(history: &mut Vec<Value>) {
     history.extend(tail);
 }
 
-/// Make a transcript sendable again.
-///
-/// A run that stopped early — a dropped connection, a cancelled request, a tool that took
-/// longer than the person was willing to wait — leaves the first half of a tool turn in the
-/// transcript. The next request would carry an assistant message with `tool_calls` and no
-/// answers to them, and the API rejects the entire conversation with
-/// "an assistant message with 'tool_calls' must be followed by tool messages". One interrupted
-/// sentence must not cost the person the rest of the conversation.
 pub(super) fn mend(history: &mut Vec<Value>) {
     let mut kept: Vec<Value> = Vec::with_capacity(history.len());
     let mut index = 0;
     while index < history.len() {
         let message = &history[index];
-        let role = message
-            .get("role")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
 
         let wanted = message
             .get("tool_calls")
@@ -58,7 +39,6 @@ pub(super) fn mend(history: &mut Vec<Value>) {
             .unwrap_or_default();
 
         if wanted.is_empty() {
-            // A result with nothing calling for it is the other half of a torn turn.
             if role != "tool" {
                 kept.push(message.clone());
             }
@@ -105,22 +85,17 @@ mod tests {
                 {"id": "b", "type": "function", "function": {"name": "wait", "arguments": "{}"}},
             ],
         }));
-        // The connection dropped after the first tool answered.
         history.push(json!({"role": "tool", "tool_call_id": "a", "content": "started"}));
         history.push(json!({"role": "user", "content": "hello?"}));
 
         mend(&mut history);
 
         assert!(
-            history
-                .iter()
-                .all(|message| message.get("tool_calls").is_none()),
+            history.iter().all(|message| message.get("tool_calls").is_none()),
             "a tool call with no answers is refused by the API, so it cannot stay"
         );
         assert!(
-            history
-                .iter()
-                .all(|message| message.get("role").and_then(Value::as_str) != Some("tool")),
+            history.iter().all(|message| message.get("role").and_then(Value::as_str) != Some("tool")),
             "the answer to it cannot stay on its own either"
         );
         assert_eq!(history.last().expect("tail")["content"], "hello?");
@@ -154,9 +129,7 @@ mod tests {
                 "tool_calls": [{"id": format!("c{round}"), "type": "function",
                                 "function": {"name": "goto", "arguments": "{}"}}],
             }));
-            history.push(
-                json!({"role": "tool", "tool_call_id": format!("c{round}"), "content": "ok"}),
-            );
+            history.push(json!({"role": "tool", "tool_call_id": format!("c{round}"), "content": "ok"}));
             trim(&mut history);
             mend(&mut history);
         }
@@ -167,14 +140,10 @@ mod tests {
             }
             let answered = message["tool_call_id"].as_str().expect("id");
             let previous = &history[index - 1];
-            let calls = previous
-                .get("tool_calls")
-                .and_then(Value::as_array)
-                .expect("a tool message always follows its call");
+            let calls =
+                previous.get("tool_calls").and_then(Value::as_array).expect("a tool message always follows its call");
             assert!(
-                calls
-                    .iter()
-                    .any(|call| call.get("id").and_then(Value::as_str) == Some(answered)),
+                calls.iter().any(|call| call.get("id").and_then(Value::as_str) == Some(answered)),
                 "{answered} lost the message that asked for it"
             );
         }
@@ -188,10 +157,7 @@ mod tests {
             trim(&mut history);
         }
         assert_eq!(history.len(), HISTORY);
-        assert_eq!(
-            history[0]["role"], "system",
-            "the briefing is never dropped"
-        );
+        assert_eq!(history[0]["role"], "system", "the briefing is never dropped");
         assert_eq!(
             history.last().expect("tail")["content"],
             (HISTORY * 2 - 1).to_string(),

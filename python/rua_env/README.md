@@ -1,87 +1,100 @@
 # rua-env
 
-Episodes for MicroDuck's tool surface, for RL training and evaluation in Python.
-
-The duck is a process: `agentd serve --mcp` speaks JSON-RPC on stdin/stdout, and either
-`puppet` (no physics, a unicycle, milliseconds) or the MuJoCo stack answers behind it. This
-package owns the process lifetime and gives a training loop three verbs — `reset()`, `call()`,
-`reward()` — and nothing about the robot's semantics is re-implemented here.
+Episodes for MicroDuck's tool surface: the fake duck and the tools in this process, no child
+processes.
 
 ```python
-import anyio
-from pathlib import Path
 from rua_env import DuckEnv, EnvPool, Task
 
 
 async def one():
-    task = Task(goal="walk forward", success=lambda text: "gate   clear" in text)
-    async with DuckEnv(Path("/tmp/duck-0"), speed=5.0, task=task) as env:
-        await env.step(forward=0.2)
-        return await env.reward()
+    env = DuckEnv(speed=5.0, task=Task(goal="walk", max_steps=8))
+    observation = await env.reset()
+    while not env.done:
+        step = await env.step_tool("step", forward=0.2)  # waits for the job, then observes
+        observation = step.observation
+    episode = await env.finished()
+    await env.close()
+    return episode
 
 
 async def group():
-    async with EnvPool(16, Path("/tmp/ducks")) as pool:
-        results = await pool.step(forward=0.2)  # 16 episodes, one task group
+    async with EnvPool(16, seed=1, spread=(0.5, 0.5, 3.14)) as pool:
+        await pool.step_tool("observe")
         return await pool.rewards()
 ```
 
-## Tasks and rewards
+`reset()` returns the first observation. `call(tool, **args)` executes one tool; `step_tool(tool, **args)`
+returns `StepResult(observation, result, reward, done, truncated, info)`. `observe`, `where`, `wait`,
+`cancel` and `stop` are free; the budget charges motions. `finished()` returns the episode with the
+final observation and reason (`success`, `max_steps`, `timeout`, `answered`).
 
-A task is data, a check is code, and the registry is the bridge. Three callables, all optional:
+## The in-process fake
 
-```python
-from rua_env import Task, register_check
+`rua_env.native` is a PyO3 module built by maturin: `uv sync` compiles it (a Rust toolchain is
+required; after changing the Rust side run `uv sync --reinstall-package rua-env`). `DuckEnv` uses it
+directly, so there is no import layer and no subprocess. `from rua_env import Native` is the
+low-level handle; `rua_env.native` is only where the compiled code lives.
 
-register_check("near_origin", lambda episode, args: episode.observation["pose"]["x"] < args["x"])
+The fake includes `mapd`, so `place remember/goto` work. It has no camera and no TTS — the fake
+robot has neither — so `see` and `speak` answer `unavailable`; every other tool behaves like the
+real surface.
 
-task = Task(
-    goal="walk a little and look",
-    max_steps=6,
-    success=lambda episode: episode.observation is not None,
-    reward=lambda episode: 0.9 + 0.1 * len(episode.calls("step")),
-    shaping=lambda step, episode: -0.01 if step.failed else 0.0,
-)
-```
+## Tool classes
 
-`Task` before the run, `Episode` after it: `steps` (every call), `observation` (structured), `text`
-(the same as JSON), `reason`. The budget charges motions, not looks. Task files are TOML and name a
-registered check — `load_task("tasks/corner.toml")`.
+`tools=` selects what the env advertises (and refuses hidden calls):
 
-The full contract, including what this package promises not to change, is
-[`docs/interface.md`](../../docs/interface.md).
+| class | tools |
+|---|---|
+| `always` | observe, where |
+| `locomotion` | step, goto, drive, act, settle, posture, play, wait, cancel, stop |
+| `head` | head |
+| `camera` | see, scan |
+| `map` | place |
+| `sound` | say, volume |
+| `speech` | speak |
+| `light` | face |
+| `config` | mode, autonomy |
 
-## Why it is shaped this way
+`tools="all,-camera"` is a duck without a camera; `tools="always,locomotion"` is a navigation-only
+surface. Individual names work too (`tools="all,-play"`). Unknown names fail at startup.
 
-- **One process per episode.** Jobs, guards and the pose are process state; two rollouts sharing
-  a client would share a job table. Sixteen slots are sixteen `agentd` processes (about 30 MB
-  each) beside one fake farm — that is the isolation, not a flag.
-- **`speed` compresses simulated seconds.** A plant with no physics cannot get time wrong; 5×
-  turns a one-second walk into two hundred milliseconds. The real MuJoCo stack stays at 1× and is
-  what you evaluate on. Speeds above ~5 fight the motion controller, which is tuned for 20 ms
-  ticks — raise it for `observe`-only workloads, not for `step`.
-- **Reward reads the sentence a person reads.** A task whose success cannot be judged from what
-  the tools printed is a task whose reward lives somewhere else; this package has no somewhere
-  else.
+## Errors and pictures
 
-## Toolchain
+Every result carries `code`: `ok`, `refused` (the robot's guard said no), `invalid` (bad arguments,
+unknown skill/place/sound), `unavailable` (no camera/tof/map/speaker), `timeout`, `not_reached` (a
+motion gave up), `budget`, `done`, `failed`. Reward shaping can branch on it without reading text.
 
-`uv` for environments and locking, Python 3.12+ (`type` parameters, `TaskGroup`), `anyio` for
-structured concurrency (one backend — asyncio — because the boundary is processes), `pydantic`
-for the two models, `msgspec` for the wire, `httpx` for the HTTP transport, `ruff` for lint and
-format, `tach` for module boundaries **and** its pytest plugin (unaffected tests are skipped),
-`pytest-xdist` for the workers.
+`see` and `scan` keep their pictures in `result.images` (`Image(mime, data)`); the MCP text is still
+there for a text-only policy.
+
+## Randomization and deadlines
+
+`seed`, `start=(x, y, yaw)` and `spread=(x, y, yaw)` sample a fresh start pose per reset; the same
+seed replays the same sequence. `timeout_s` truncates an episode after that many wall seconds.
+`EnvPool(tasks=[...])` assigns one task per slot. `task`/`tasks` carry `success`, `reward` and
+`shaping` callbacks; the budget only counts motions.
+
+## Performance
+
+A fresh env boots in a few milliseconds, `reset()` in a few milliseconds, `observe` in tens of
+microseconds, and a 0.2 m `step` in ~150–200 ms at `speed=4–5`. Eight envs boot in ~20 ms. `brief=True` sends one sentence per tool: the
+22-tool schema falls from 20.5 KB to 12.8 KB. `uv sync --extra perf` adds uvloop;
+`uvloop.run(main())` shaves ~10%.
+
+`speed` compresses simulated time: 5× turns a one-second walk into 200 ms. Above ~5 the controller
+overshoots; raise it for observe-only tasks, never for MuJoCo at 1×.
+
+## Training helpers
+
+`chat_tools(await env.tools())` maps the MCP schemas to OpenAI tool definitions;
+`initial_messages(task)` and `episode_messages(episode)` turn a transcript into chat messages.
 
 ```sh
 uv sync --extra dev
-uv run pytest          # -n auto, via addopts
-uv run ruff check . && uv run ruff format --check .
-uv run tach check      # the import graph, not the tests
+uv run pytest
+uv run ruff check . && uv run tach check
+uv run python bench.py
 ```
 
-## On a Rust extension
-
-A round trip is **1.4 ms** over the pipe (1000 observations, warm). An LLM turn is two orders of
-magnitude slower, so a PyO3 module embedding the fake sim would optimise the wrong thing. If a
-profile ever says otherwise, the place to add it is a `rua_env._native` backend implementing the
-same `Transport` protocol, with a parity test against the pipe — not a rewrite of the tools.
+The fake duck is the unit; nothing about the robot's semantics is re-implemented here.

@@ -1,10 +1,3 @@
-//! The whole thing, once: simulated duck, both pictures, the panel, and fake models when no key is
-//! configured.
-//!
-//! It runs three things that are normally separate — MuJoCo behind `robotd`, the panel as a
-//! browser can see it, and (with `--ears`) the ears — against one wall clock, so what a person
-//! clicks is what the daemon is doing at that moment.
-
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -17,13 +10,10 @@ use crate::process;
 
 #[derive(clap::Args)]
 pub struct Try {
-    /// The panel's address.
     #[arg(long, default_value = "127.0.0.1:8770")]
     addr: String,
-    /// Also start the ears: the wake word, then the microphone through the page.
     #[arg(long)]
     ears: bool,
-    /// Stop what `up` started instead of starting it.
     #[arg(long)]
     down: bool,
 }
@@ -54,8 +44,6 @@ pub fn run(root: &Path, options: Try) -> Result<()> {
 
 impl Run {
     fn up(&self, ears: bool) -> Result<()> {
-        // Running twice is the normal case (a changed binary, a crashed body), so refuse to guess
-        // and ask for an explicit down instead of leaving two bodies fighting for port 7801.
         let running = std::fs::read_to_string(&self.pids)
             .ok()
             .and_then(|text| text.lines().next()?.trim().parse::<u32>().ok())
@@ -72,13 +60,9 @@ impl Run {
             );
         }
 
-        // `camera=true` renders the head camera, `media=true` adds a third-person view and starts
-        // mediad.
         say("starting the simulator (this takes ~20 s: MuJoCo, then robotd, then it stands up)");
         let mut sim = self.xtask()?;
-        let status = sim
-            .args(["sim", "--set", "camera=true", "--set", "media=true", "up"])
-            .status()?;
+        let status = sim.args(["sim", "--set", "camera=true", "--set", "media=true", "up"]).status()?;
         if !status.success() {
             bail!("the simulator did not come up; cargo xtask sim status for the reason");
         }
@@ -89,14 +73,10 @@ impl Run {
         let socket = value_of(&env, "SOCK").context("sim env printed no SOCK")?;
         let tof = value_of(&env, "TOF").context("sim env printed no TOF")?;
         let mode = self.capture(&["sim", "get", "mode"])?.trim().to_owned();
-        let view = self
-            .capture(&["sim", "get", "ports.view"])?
-            .trim()
-            .to_owned();
+        let view = self.capture(&["sim", "get", "ports.view"])?.trim().to_owned();
         say(format!("wire: {mode} · socket: {socket}"));
         say(format!("starting the panel on http://{}", self.addr));
 
-        // No `export`, no `env`: the panel is told which file to read and which sockets to open.
         let mut panel = Command::new(self.binary("agentd"));
         panel
             .args(["--config", &self.config.display().to_string()])
@@ -109,17 +89,10 @@ impl Run {
         self.spawn(panel, "panel")?;
 
         if !wait_for_http(&self.addr, "/api/status", 100) {
-            bail!(
-                "the panel did not answer; see {}",
-                self.state.join("panel.log").display()
-            );
+            bail!("the panel did not answer; see {}", self.state.join("panel.log").display());
         }
-        // A duck that is still standing up answers every command with `not_homed`, so the panel
-        // being up is not the duck being ready. Wait for the state the tools actually gate on.
         if !wait_for_body(&self.addr, "homed=yes", 150) {
-            say(
-                "warning: the duck is not homed yet (it may still be standing up); commands will wait",
-            );
+            say("warning: the duck is not homed yet (it may still be standing up); commands will wait");
         }
         say(format!("ready: http://{}", self.addr));
 
@@ -131,9 +104,7 @@ impl Run {
         say(format!(
             "logs: {}  {}",
             self.state.join("panel.log").display(),
-            Path::new(&std::env::var("HOME").unwrap_or_default())
-                .join(".cache/agentd-sim")
-                .display()
+            Path::new(&std::env::var("HOME").unwrap_or_default()).join(".cache/agentd-sim").display()
         ));
         say("stop: cargo xtask try --down");
         Ok(())
@@ -154,32 +125,21 @@ impl Run {
         Ok(())
     }
 
-    /// A model, if nobody configured one, plus the two settings that belong to this run rather than
-    /// to whichever file was on disk.
     fn write_config(&self) -> Result<()> {
         let user = std::env::var("XDG_CONFIG_HOME")
-            .map_or_else(
-                |_| PathBuf::from(std::env::var("HOME").unwrap_or_default()),
-                PathBuf::from,
-            )
+            .map_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()), PathBuf::from)
             .join("agentd/agentd.toml");
-        let configured = std::fs::read_to_string(&user)
-            .map(|text| text.contains("[llm]"))
-            .unwrap_or(false);
+        let configured = std::fs::read_to_string(&user).map(|text| text.contains("[llm]")).unwrap_or(false);
 
         let mut document = if configured {
             let text = std::fs::read_to_string(&user)?;
             toml::from_str(&text).unwrap_or(toml::Value::Table(Default::default()))
         } else {
             say("no model configured: using the keyword fake so the chain is still visible");
-            for (script, port, log) in [
-                ("fake-llm.py", "8899", "fake-llm"),
-                ("fake-speech.py", "8898", "fake-speech"),
-            ] {
+            for (script, port, log) in [("fake-llm.py", "8899", "fake-llm"), ("fake-speech.py", "8898", "fake-speech")]
+            {
                 let mut command = Command::new("python3");
-                command
-                    .arg(self.root.join("scripts").join(script))
-                    .args(["--port", port]);
+                command.arg(self.root.join("scripts").join(script)).args(["--port", port]);
                 self.spawn(command, log)?;
             }
             toml::from_str(
@@ -189,22 +149,13 @@ impl Run {
             )?
         };
 
-        // The mouth is the page's speaker, and `listen` reaches the microphone through the panel.
         set(
             &mut document,
             "tts",
             "play",
-            &format!(
-                "curl -sS --data-binary @- http://{}/api/play?rate={{rate}}&channels={{channels}}",
-                self.addr
-            ),
+            &format!("curl -sS --data-binary @- http://{}/api/play?rate={{rate}}&channels={{channels}}", self.addr),
         )?;
-        set(
-            &mut document,
-            "wake",
-            "panel",
-            &format!("http://{}", self.addr),
-        )?;
+        set(&mut document, "wake", "panel", &format!("http://{}", self.addr))?;
         std::fs::write(&self.config, toml::to_string(&document)?)
             .with_context(|| format!("writing {}", self.config.display()))?;
         Ok(())
@@ -212,28 +163,16 @@ impl Run {
 
     fn start_ears(&self, socket: &str, tof: &str) -> Result<()> {
         let agentd = self.binary("agentd");
-        if Command::new(&agentd)
-            .args(["listen", "--help"])
-            .output()
-            .is_err()
-        {
-            bail!(
-                "this binary was built without `wake`: cargo build -p agentd --features web,think,mcp,wake"
-            );
+        if Command::new(&agentd).args(["listen", "--help"]).output().is_err() {
+            bail!("this binary was built without `wake`: cargo build -p agentd --features web,think,mcp,wake");
         }
         let cache = self.root.join(".cache");
         let kws = cache.join("kws");
         let vad = cache.join("vad");
         let sherpa = cache.join("sherpa");
         let (stem, library) = match (std::env::consts::OS, std::env::consts::ARCH) {
-            ("macos", "aarch64") => (
-                "sherpa-onnx-v2.0.4-onnxruntime-1.17.1-osx-arm64-shared",
-                "DYLD_LIBRARY_PATH",
-            ),
-            ("linux", "aarch64") => (
-                "sherpa-onnx-v2.0.4-linux-aarch64-shared-cpu-lib",
-                "LD_LIBRARY_PATH",
-            ),
+            ("macos", "aarch64") => ("sherpa-onnx-v2.0.4-onnxruntime-1.17.1-osx-arm64-shared", "DYLD_LIBRARY_PATH"),
+            ("linux", "aarch64") => ("sherpa-onnx-v2.0.4-linux-aarch64-shared-cpu-lib", "LD_LIBRARY_PATH"),
             (os, arch) => bail!("--ears has no sherpa-onnx build for {os} {arch}"),
         };
         let libdir = sherpa.join(stem).join("lib");
@@ -241,17 +180,14 @@ impl Run {
             say("fetching the sherpa-onnx libraries (14 MB)");
             std::fs::create_dir_all(&sherpa)?;
             let tarball = sherpa.join(format!("{stem}.tar.bz2"));
-            let url = format!(
-                "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/{stem}.tar.bz2"
-            );
+            let url = format!("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/{stem}.tar.bz2");
             fetch(&url, &tarball)?;
             untar(&tarball, &sherpa)?;
         }
         if !kws.join("encoder.onnx").is_file() {
             say("fetching the spotter (32.7 MB)");
             std::fs::create_dir_all(&kws)?;
-            let tarball =
-                cache.join("sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2");
+            let tarball = cache.join("sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2");
             fetch(
                 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2",
                 &tarball,
@@ -260,22 +196,12 @@ impl Run {
             untar(&tarball, &unpack)?;
             let from = unpack.join("sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01");
             for (source, target) in [
-                (
-                    "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
-                    "encoder.onnx",
-                ),
-                (
-                    "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
-                    "decoder.onnx",
-                ),
-                (
-                    "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
-                    "joiner.onnx",
-                ),
+                ("encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx", "encoder.onnx"),
+                ("decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx", "decoder.onnx"),
+                ("joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx", "joiner.onnx"),
                 ("tokens.txt", "tokens.txt"),
             ] {
-                std::fs::copy(from.join(source), kws.join(target))
-                    .with_context(|| format!("copying {source}"))?;
+                std::fs::copy(from.join(source), kws.join(target)).with_context(|| format!("copying {source}"))?;
             }
             let _ = std::fs::remove_dir_all(&unpack);
         }
@@ -297,14 +223,7 @@ impl Run {
             .args(["--tof", tof])
             .args(["listen"])
             .args(["--model", &kws.display().to_string()])
-            .args([
-                "--keywords",
-                &self
-                    .root
-                    .join("deploy/wake-keywords.txt")
-                    .display()
-                    .to_string(),
-            ])
+            .args(["--keywords", &self.root.join("deploy/wake-keywords.txt").display().to_string()])
             .args(["--vad", &vad.join("silero_vad.onnx").display().to_string()])
             .args(["--panel", &format!("http://{}", self.addr)]);
         self.spawn(listen, "listen")
@@ -338,10 +257,7 @@ impl Run {
             .stderr(file)
             .spawn()
             .with_context(|| format!("starting {log}"))?;
-        let mut pids = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.pids)?;
+        let mut pids = std::fs::OpenOptions::new().create(true).append(true).open(&self.pids)?;
         writeln!(pids, "{}", child.id())?;
         Ok(())
     }
@@ -360,23 +276,17 @@ fn set(document: &mut toml::Value, table: &str, key: &str, value: &str) -> Resul
 }
 
 fn value_of(environment: &str, name: &str) -> Option<String> {
-    environment
-        .lines()
-        .find_map(|line| line.strip_prefix(&format!("{name}=")).map(str::to_owned))
+    environment.lines().find_map(|line| line.strip_prefix(&format!("{name}=")).map(str::to_owned))
 }
 
 fn say(message: impl std::fmt::Display) {
     println!("== {message}");
 }
 
-/// The panel's own answer, over its own port: the readiness question is the one it asks itself.
 fn http_get(addr: &str, path: &str) -> Result<String> {
     let mut stream = TcpStream::connect(addr).with_context(|| format!("connecting to {addr}"))?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    write!(
-        stream,
-        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
-    )?;
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n")?;
     let mut response = String::new();
     stream.read_to_string(&mut response)?;
     Ok(response)
@@ -406,24 +316,15 @@ fn fetch(url: &str, path: &Path) -> Result<()> {
     if path.is_file() {
         return Ok(());
     }
-    let status = Command::new("curl")
-        .args(["-fsSL", "-o"])
-        .arg(path)
-        .arg(url)
-        .status()
-        .context("curl is not on the path")?;
+    let status =
+        Command::new("curl").args(["-fsSL", "-o"]).arg(path).arg(url).status().context("curl is not on the path")?;
     anyhow::ensure!(status.success(), "fetching {url} failed");
     Ok(())
 }
 
 fn untar(tarball: &Path, destination: &Path) -> Result<()> {
     std::fs::create_dir_all(destination)?;
-    let status = Command::new("tar")
-        .args(["-xjf"])
-        .arg(tarball)
-        .arg("-C")
-        .arg(destination)
-        .status()?;
+    let status = Command::new("tar").args(["-xjf"]).arg(tarball).arg("-C").arg(destination).status()?;
     anyhow::ensure!(status.success(), "unpacking {} failed", tarball.display());
     Ok(())
 }

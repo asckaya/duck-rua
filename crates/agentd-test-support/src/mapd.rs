@@ -1,9 +1,3 @@
-//! A fake `mapd`, on a real Unix socket.
-//!
-//! `Map` is a client of another daemon, so a fake inside the same process would test the fake.
-//! This one answers `map.status` and `map.grid` over the same line-delimited JSON the real daemon
-//! speaks, which is what makes the map tools testable without a simulator.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -11,8 +5,8 @@ use duck_ipc_proto::{Call, MapGridResult, MapPose, MapStatusResult, Request, Res
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
+use tokio_util::sync::CancellationToken;
 
-/// What the fake map knows: a pose or a reason it is lost, plus an optional grid.
 #[derive(Clone, Debug)]
 pub struct MapOptions {
     pub pose: Option<MapPose>,
@@ -26,11 +20,7 @@ pub struct MapOptions {
 impl Default for MapOptions {
     fn default() -> Self {
         Self {
-            pose: Some(MapPose {
-                x: 0.0,
-                y: 0.0,
-                yaw: 0.0,
-            }),
+            pose: Some(MapPose { x: 0.0, y: 0.0, yaw: 0.0 }),
             lost: None,
             keyframes: 1,
             loops: 0,
@@ -40,10 +30,10 @@ impl Default for MapOptions {
     }
 }
 
-/// Change what the fake says while a test runs.
 #[derive(Clone, Debug)]
 pub struct MapControl {
     options: Arc<Mutex<MapOptions>>,
+    stop: CancellationToken,
 }
 
 impl MapControl {
@@ -62,13 +52,13 @@ impl MapControl {
     pub fn set_grid(&self, grid: MapGridResult) {
         self.options.lock().unwrap().grid = Some(grid);
     }
+
+    pub fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
-/// Bind a fake `mapd` at `<dir>/map.sock` and open a real [`Map`] onto it.
-pub async fn spawn_mapd(
-    dir: &Path,
-    options: MapOptions,
-) -> std::io::Result<(agentd_core::Map, MapControl)> {
+pub async fn spawn_mapd(dir: &Path, options: MapOptions) -> std::io::Result<(agentd_core::Map, MapControl)> {
     let path: PathBuf = dir.join("map.sock");
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -76,22 +66,25 @@ pub async fn spawn_mapd(
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
     let options = Arc::new(Mutex::new(options));
-    let control = MapControl {
-        options: Arc::clone(&options),
-    };
+    let stop = CancellationToken::new();
+    let control = MapControl { options: Arc::clone(&options), stop: stop.clone() };
+    let socket_path = path.clone();
 
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(serve(stream, Arc::clone(&options)));
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { break };
+                    tokio::spawn(serve(stream, Arc::clone(&options)));
+                }
+            }
         }
+        let _ = std::fs::remove_file(&socket_path);
     });
 
     let map = agentd_core::Map::open_every(&path, std::time::Duration::from_millis(50));
-    // The poll interval is two seconds; a test that waits that long for the first answer is a
-    // sleep dressed as a check.
-    let _ = map
-        .wait_for_status(std::time::Duration::from_millis(500))
-        .await;
+    let _ = map.wait_for_status(std::time::Duration::from_millis(500)).await;
     Ok((map, control))
 }
 
@@ -105,9 +98,7 @@ async fn serve(stream: UnixStream, options: Arc<Mutex<MapOptions>>) {
         let id = request.id.clone();
         let Ok(call) = request.as_call() else {
             let reply = Response::err(id, duck_ipc_proto::Error::new(-32601, "method not found"));
-            let _ = write
-                .write_all(format!("{}\n", json!(reply)).as_bytes())
-                .await;
+            let _ = write.write_all(format!("{}\n", json!(reply)).as_bytes()).await;
             continue;
         };
         let answer = {
@@ -139,11 +130,7 @@ async fn serve(stream: UnixStream, options: Arc<Mutex<MapOptions>>) {
             Ok(result) => Response::ok(id, &result),
             Err(error) => Response::err(id, error),
         };
-        if write
-            .write_all(format!("{}\n", json!(reply)).as_bytes())
-            .await
-            .is_err()
-        {
+        if write.write_all(format!("{}\n", json!(reply)).as_bytes()).await.is_err() {
             break;
         }
     }

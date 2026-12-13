@@ -23,10 +23,10 @@ jobs:
             os: ubuntu-latest
             name: linux-aarch64
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-26
             name: macos-aarch64
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-26-intel
             name: macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
@@ -63,10 +63,10 @@ jobs:
             os: ubuntu-latest
             name: wheel-linux-aarch64
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-26
             name: wheel-macos-aarch64
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-26-intel
             name: wheel-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:

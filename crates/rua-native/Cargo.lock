@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agentd-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "duck-ipc-proto",
  "serde",
@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "agentd-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "agentd-core",
  "duck-ipc-proto",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "agentd-test-support"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "agentd-core",
  "duck-ipc-proto",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "rua-native"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "agentd-core",
  "agentd-mcp",

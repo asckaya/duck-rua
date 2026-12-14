@@ -97,10 +97,13 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            The 0.2.0 line ships the environment as one in-process fake: `rua_env` embeds the fake
-            duck, its `mapd` and the tool surface through a PyO3 module, so an episode needs no
-            `puppet` or `agentd` process. `ToolResult`, `StepResult` and `Episode` stay the shapes;
-            `reset`, `call` and `step_tool` stay the calls.
+            A patch on the 0.2.0 line: a timed-out episode can now be read back and reset.
+
+            The deadline stayed in the past once a timeout ended an episode, so `finished()` and
+            `reward()` raised `RuntimeError: episode timed out` and `reset()` raised on its first
+            observation. In an `EnvPool` that made one expired slot fail the whole gather. The
+            episode's reads no longer re-arm the clock, winding down falls back to the last
+            observation the backend gave, and reset installs a fresh deadline before it looks.
 
             - `agentd` and `puppet` for Linux x86_64 (glibc and static musl), Linux aarch64 (static
               musl), and macOS arm64.

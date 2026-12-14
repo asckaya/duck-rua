@@ -104,15 +104,17 @@ impl Brain {
                 })).collect::<Vec<_>>(),
             }));
 
+            let mut shots = Vec::new();
             for call in message.calls {
                 emit(Event::Tool { name: call.name.clone(), args: call.args.clone() });
                 let output = self.tools.call(&call.name, call.args).await;
                 let images = output.images.len();
+                let pictures = pictures(&output);
                 emit(Event::Result {
                     name: call.name.clone(),
                     text: output.text.clone(),
                     failed: output.failed,
-                    pictures: pictures(&output),
+                    pictures: pictures.clone(),
                 });
                 let mut content = output.text;
                 if images > 0 {
@@ -123,6 +125,10 @@ impl Brain {
                     "tool_call_id": call.id,
                     "content": content,
                 }));
+                shots.extend(pictures);
+            }
+            if !shots.is_empty() {
+                self.history.push(pictures_message(&shots));
             }
         }
 
@@ -162,6 +168,9 @@ fn preamble() -> String {
            It drifts; it is consistent within a session, not across a power cycle.\n\
          - Skill names come from the duck, not from you. `observe` lists them. A name that is \
            not on that list will be refused.\n\
+         - A tool can hand back pictures: `see` and `scan` do. They arrive in one message right \
+           after the results, as images. They are what those tools saw, not something the person \
+           sent, so look at them and carry on. A tool with no picture says why in its result.\n\
          - If the person is only chatting, just answer. Not every sentence wants a tool call.\n\
          - Your answer is spoken out loud by a voice, so keep it to a sentence or two. No \
            markdown, no lists, no coordinates unless someone asked for them: \"I walked half a \
@@ -176,6 +185,30 @@ fn preamble() -> String {
          The tools: {}.",
         catalog::names().join(", ")
     )
+}
+
+/// The pictures a turn's tools handed back, as one message the model can see them in.
+///
+/// A tool reply's content is text, and stays text: an OpenAI-compatible server takes pixels in a
+/// `user` message. So the pictures follow the replies they belong to, in one message after all of
+/// them — one message per call would sit between two `tool` replies, and `history::mend` only
+/// keeps a turn whose replies are contiguous.
+fn pictures_message(pictures: &[Picture]) -> Value {
+    let mut parts: Vec<Value> = Vec::with_capacity(pictures.len() + 1);
+    parts.push(json!({
+        "type": "text",
+        "text": format!(
+            "{} picture(s) the tools above returned. They are what those tools saw.",
+            pictures.len()
+        ),
+    }));
+    for picture in pictures {
+        parts.push(json!({
+            "type": "image_url",
+            "image_url": { "url": format!("data:{};base64,{}", picture.mime, picture.data_base64) },
+        }));
+    }
+    json!({ "role": "user", "content": parts })
 }
 
 fn language_hint(utterance: &str) -> Option<&'static str> {
@@ -200,6 +233,21 @@ mod tests {
         assert_eq!(language_hint("go forward half a metre"), None);
         assert_eq!(language_hint("turn around and face me"), None);
         assert_eq!(language_hint("what can you see?"), None);
+    }
+
+    #[test]
+    fn pictures_reach_the_model_as_images_not_a_count() {
+        let pictures = [
+            Picture { mime: "image/png".into(), data_base64: "AAAA".into() },
+            Picture { mime: "image/jpeg".into(), data_base64: "BBBB".into() },
+        ];
+        let message = pictures_message(&pictures);
+        assert_eq!(message["role"], json!("user"));
+        let parts = message["content"].as_array().expect("content parts");
+        assert_eq!(parts.len(), 3, "a line of words and one part per picture: {message}");
+        assert_eq!(parts[1]["type"], json!("image_url"));
+        assert_eq!(parts[1]["image_url"]["url"], json!("data:image/png;base64,AAAA"));
+        assert_eq!(parts[2]["image_url"]["url"], json!("data:image/jpeg;base64,BBBB"));
     }
 
     #[test]

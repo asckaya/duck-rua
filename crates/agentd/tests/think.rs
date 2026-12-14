@@ -222,3 +222,72 @@ async fn with_no_model_configured_the_goal_is_refused_before_anything_moves() {
     assert!(stdout.is_empty(), "{stdout}");
     assert!(stderr.contains("no model"), "the sentence should say what is missing and where: {stderr}");
 }
+
+/// An 8×8 red PNG, so `see` has something to capture without a robot behind it.
+const RED_PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 8, 0, 0, 0, 8, 8, 2, 0, 0, 0, 75, 109, 41,
+    220, 0, 0, 0, 17, 73, 68, 65, 84, 120, 156, 99, 56, 33, 34, 130, 21, 49, 12, 45, 9, 0, 159, 33, 60, 1, 110, 20,
+    103, 103, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+async fn a_camera() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let url = format!("http://{}/frame", listener.local_addr().expect("an address"));
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let _ = read_request(&mut stream).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                RED_PNG.len()
+            );
+            let _ = stream.write_all(head.as_bytes()).await;
+            let _ = stream.write_all(RED_PNG).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    url
+}
+
+fn image_parts(messages: &[Value]) -> Vec<&Value> {
+    messages
+        .iter()
+        .filter_map(|message| message["content"].as_array())
+        .flat_map(|parts| parts.iter())
+        .filter(|part| part["type"] == json!("image_url"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_picture_a_tool_returns_reaches_the_model_as_an_image() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default()).await.expect("fake robotd");
+
+    let camera = a_camera().await;
+    let mock = Mock::start(vec![asks_for("see", "{}"), says("红色的。")]).await;
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(
+        &config,
+        format!("[llm]\nbase = \"{}\"\nmodel = \"mock\"\n\n[camera]\nurl = \"{camera}\"\nwidth = 64\n", mock.base),
+    )
+    .expect("write config");
+
+    let (ok, stdout, stderr) = think(&socket, &config, "你看到了什么").await;
+    assert!(ok, "think failed: {stderr}");
+    assert!(stdout.contains("✓ see"), "the camera answered: {stdout}");
+
+    let asked = mock.asked();
+    let before = asked[0]["messages"].as_array().expect("a message list");
+    assert!(image_parts(before).is_empty(), "nothing had been seen yet: {before:?}");
+
+    let after = asked[1]["messages"].as_array().expect("a message list");
+    let parts = image_parts(after);
+    assert_eq!(parts.len(), 1, "the frame the camera gave should be one image part: {after:?}");
+    let url = parts[0]["image_url"]["url"].as_str().expect("a data url");
+    assert!(
+        url.starts_with("data:image/jpeg;base64,"),
+        "the frame is re-encoded as jpeg: {}",
+        &url[..40.min(url.len())]
+    );
+    assert!(url.len() > 256, "a whole frame, not an empty string: {} bytes", url.len());
+}

@@ -16,6 +16,9 @@ Pose = tuple[float, float, float]
 
 class DuckEnv:
     FREE = frozenset({"observe", "where", "wait", "cancel", "stop"})
+    # A finished episode is still read back from the backend, but never for longer than this: a
+    # wedged backend must not turn a failed slot into a hung collector.
+    WIND_DOWN_S = 5.0
 
     def __init__(
         self,
@@ -79,6 +82,8 @@ class DuckEnv:
         self._done = False
         self._truncated = False
         self._reason = ""
+        # The last episode's deadline is in the past; the first look must not be charged to it.
+        self._deadline = None
         self._duck, self._pose = await self._boot()
         observation = await self.observe_json()
         self._deadline = None if self.timeout_s is None else time.monotonic() + self.timeout_s
@@ -95,10 +100,7 @@ class DuckEnv:
                 self._auto_waiting = False
             step = self._steps[-1]
             step.text, step.failed, step.code = result.text, result.failed, result.code
-        try:
-            observation = await self.observe_json()
-        except (RuntimeError, msgspec.DecodeError):
-            observation = self._observation or {}
+        observation = await self._observe_or_last()
         done, truncated, reason = self._decide(observation)
         return StepResult(
             observation=observation,
@@ -125,7 +127,8 @@ class DuckEnv:
             )
         if tool not in self.FREE and self._done:
             return ToolResult(text=f"episode is over ({self._reason})", failed=True, code="done")
-        remaining = self._remaining()
+        # An episode that is over still answers reads: winding it down must not re-arm the clock.
+        remaining = None if self._done else self._remaining()
         if remaining is not None and remaining <= 0:
             self._end("timeout", truncated=True)
             return ToolResult(text="episode timed out", failed=True, code="timeout")
@@ -136,7 +139,7 @@ class DuckEnv:
             result = await duck.call(tool, timeout=timeout, **arguments)
         except TimeoutError:
             result = ToolResult(text=f"{tool} timed out after {timeout} s", failed=True, code="timeout")
-            if remaining is not None and self._remaining() is not None and self._remaining() <= 0:
+            if (left := self._remaining()) is not None and left <= 0:
                 self._end("timeout", truncated=True)
         step = Step(
             tool=tool,
@@ -159,8 +162,8 @@ class DuckEnv:
     async def observe(self) -> ToolResult:
         return await self.call("observe")
 
-    async def observe_json(self) -> dict[str, Any]:
-        result = await self.call("observe", json=True)
+    async def observe_json(self, *, timeout: float | None = None) -> dict[str, Any]:  # noqa: ASYNC109
+        result = await self.call("observe", json=True, timeout=timeout)
         if result.failed:
             raise RuntimeError(result.text)
         observation = msgspec.json.decode(result.text)
@@ -203,7 +206,7 @@ class DuckEnv:
         )
 
     async def finished(self) -> Episode:
-        observation = await self.observe_json()
+        observation = await self._observe_or_last()
         episode = self._episode(observation)
         episode.text = msgspec.json.encode(observation).decode()
         if episode.reason == "running":
@@ -220,6 +223,17 @@ class DuckEnv:
         if self._duck is not None:
             await self._duck.close()
             self._duck = None
+
+    async def _observe_or_last(self) -> dict[str, Any]:
+        """The freshest observation the backend will give, the last good one if it will not.
+
+        Winding an episode down must not raise, and must not hang: a collector that loses one
+        slot to an unresponsive backend still wants the episode it already paid for.
+        """
+        try:
+            return await self.observe_json(timeout=self.WIND_DOWN_S if self._done else None)
+        except (RuntimeError, msgspec.DecodeError):
+            return self._observation or {}
 
     def _remaining(self) -> float | None:
         return None if self._deadline is None else self._deadline - time.monotonic()

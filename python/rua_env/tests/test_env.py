@@ -14,6 +14,7 @@ from rua_env import (
     Episode,
     Step,
     Task,
+    ToolResult,
     chat_tools,
     episode_messages,
     load_task,
@@ -59,6 +60,22 @@ async def test_a_pool_runs_episodes_concurrently(tmp_path):
         rewards = await pool.rewards()
         assert len(rewards) == 8
         assert all(0.0 <= reward <= 1.0 for reward in rewards)
+
+
+async def test_one_slot_timing_out_does_not_fail_the_batch(tmp_path):
+    async with EnvPool(4, speed=20, task=Task(goal="walk", success=lambda _: False)) as pool:
+        # One slot's clock runs out; the other three are healthy.
+        pool._envs[1]._deadline = time.monotonic() - 1.0
+
+        steps = await pool.step_tool("observe")
+        assert [step.info["reason"] for step in steps] == ["running", "timeout", "running", "running"]
+
+        rewards = await pool.rewards()
+        assert len(rewards) == 4
+        assert all(isinstance(reward, float) for reward in rewards)
+
+        await pool.reset()
+        assert not any(env.done for env in pool._envs)
 
 
 async def test_observe_json_is_the_same_facts(tmp_path):
@@ -165,6 +182,79 @@ async def test_a_deadline_truncates_the_episode(tmp_path):
     assert step.done and step.truncated and step.info["reason"] == "timeout"
     assert step.result.code == "timeout"
     await env.close()
+
+
+async def test_a_timed_out_episode_still_winds_down(tmp_path):
+    task = Task(goal="walk", max_steps=8, success=lambda _: False, reward=lambda _: 0.25)
+    env = DuckEnv(task=task, timeout_s=0.25, speed=20)
+    try:
+        await env.reset()
+        await anyio.sleep(0.3)
+        step = await env.step_tool("observe")
+        assert step.done and step.truncated and step.info["reason"] == "timeout"
+
+        # The episode is over, but it is still collectable: reading it back is not a new timeout.
+        episode = await env.finished()
+        assert episode.reason == "timeout"
+        assert "pose" in (episode.observation or {})
+        assert episode.text.startswith("{")
+        assert await env.reward() == pytest.approx(0.25)
+    finally:
+        await env.close()
+
+
+async def test_a_reset_after_a_timeout_starts_a_fresh_clock(tmp_path):
+    env = DuckEnv(timeout_s=0.25, speed=20)
+    try:
+        await env.reset()
+        await anyio.sleep(0.3)
+        assert (await env.step_tool("observe")).info["reason"] == "timeout"
+
+        # The old deadline is in the past; the new episode must not inherit it.
+        observation = await env.reset()
+        assert "pose" in observation
+        assert not env.done and not env.truncated
+        assert (await env.observe()).code == "ok"
+        assert not env.done
+    finally:
+        await env.close()
+
+
+async def test_a_silent_backend_falls_back_to_the_last_observation(monkeypatch):
+    class Mute:
+        """Answers the first look, then goes quiet."""
+
+        def __init__(self):
+            self.answers = 1
+
+        async def call(self, tool, *, timeout=None, **arguments):  # noqa: ASYNC109
+            if not self.answers:
+                raise TimeoutError(f"{tool} timed out after {timeout} s")
+            self.answers -= 1
+            return ToolResult(text='{"pose": {"x": 0.0}, "gate": {"ok": true}}')
+
+        async def close(self):
+            return None
+
+    async def boot():
+        return Mute(), (0.0, 0.0, 0.0)
+
+    monkeypatch.setattr(DuckEnv, "WIND_DOWN_S", 0.02)
+    env = DuckEnv(timeout_s=0.25)
+    env._boot = boot
+    try:
+        await env.reset()
+        await anyio.sleep(0.3)
+        step = await env.step_tool("observe")
+        assert step.info["reason"] == "timeout"
+        assert step.observation == {"pose": {"x": 0.0}, "gate": {"ok": True}}
+
+        # The backend will not answer again; the episode is whatever was last seen.
+        episode = await env.finished()
+        assert episode.reason == "timeout"
+        assert episode.observation == {"pose": {"x": 0.0}, "gate": {"ok": True}}
+    finally:
+        await env.close()
 
 
 async def test_tool_classes_are_selectable(tmp_path):

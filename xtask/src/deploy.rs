@@ -300,7 +300,7 @@ if pgrep -f "bin/agentd" >/dev/null; then echo "   WARNING: agentd is already ru
 
 fn settings_path() -> PathBuf {
     let base = std::env::var("XDG_CONFIG_HOME")
-        .map_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()), PathBuf::from);
+        .map_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"), PathBuf::from);
     base.join("agentd/agentd.toml")
 }
 

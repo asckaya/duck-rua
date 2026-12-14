@@ -34,6 +34,15 @@ as over stdio.
 
 Default bind is `127.0.0.1`; anything else prints one line at startup. No authentication.
 
+A request whose `Host` is not one of the loopback names the transport ships with, nor a name
+listed under `[panel] hosts`, is refused with `403` — the MCP transport's DNS-rebinding guard. A
+duck reached by its own address needs that address (or its name) in the settings:
+
+```toml
+[panel]
+hosts = ["192.0.2.10", "radxa-zero3"]
+```
+
 ## Built-in loop
 
 `agentd think "go look a metre away"`: one action per turn, receding horizon, at most 8 steps,

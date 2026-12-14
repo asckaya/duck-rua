@@ -8,6 +8,7 @@ type Fields = {
   base: string;
   model: string;
   key: string;
+  reasoning: string;
   cameraUrl: string;
   cameraWidth: string;
   viewHost: string;
@@ -26,6 +27,7 @@ const BLANK: Fields = {
   base: '',
   model: '',
   key: '',
+  reasoning: '',
   cameraUrl: '',
   cameraWidth: '512',
   viewHost: '',
@@ -103,6 +105,7 @@ export function Settings({
           base: config.llm.base,
           model: config.llm.model,
           key: '',
+          reasoning: config.llm.reasoning,
           cameraUrl: config.camera.url,
           cameraWidth: String(config.camera.width),
           viewHost: config.view.host,
@@ -135,7 +138,7 @@ export function Settings({
 
   /** A whole config in one body: the daemon writes the file, then answers with fresh status. */
   const patch = (): ConfigPatch => ({
-    llm: { base: trimmed(fields.base), model: trimmed(fields.model), key: trimmed(fields.key) || null },
+    llm: { base: trimmed(fields.base), model: trimmed(fields.model), key: trimmed(fields.key) || null, reasoning: trimmed(fields.reasoning) },
     camera: {
       url: trimmed(fields.cameraUrl),
       width: Math.max(64, Math.min(1280, Number(fields.cameraWidth) || 512)),
@@ -312,6 +315,16 @@ export function Settings({
                   hint={t(
                     '留空就是用下面这个文件里已经有的那把。',
                     'Leave it blank to keep the key already in the file below.',
+                  )}
+                />
+                <Field
+                  label={t('思考', 'reasoning')}
+                  value={fields.reasoning}
+                  onChange={set('reasoning')}
+                  placeholder={t('服务端默认', 'server default')}
+                  hint={t(
+                    'off / minimal / low / medium / high / xhigh / ultra / max。写 off 就是明确不思考，留空是让服务端自己定（多数就是不动脑）。',
+                    'off, minimal, low, medium, high, xhigh, ultra or max. `off` says nobody thinks; blank leaves it to the server, which usually means the same thing.',
                   )}
                 />
                 <div className="flex items-center gap-2">

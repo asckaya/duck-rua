@@ -116,6 +116,9 @@ struct LlmUpdate {
     model: String,
     #[serde(default)]
     key: Option<String>,
+    /// Absent keeps what the file has; empty clears it back to the server's own default.
+    #[serde(default)]
+    reasoning: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,7 +157,17 @@ pub(crate) async fn write_config(
             Some(key) if key.is_empty() => None,
             Some(key) => Some(key),
         };
-        config.llm = LlmConfig { base, model: llm.model.trim().to_owned(), key };
+        // Stored as the wire says it, so the file and the request cannot drift apart: `off`
+        // becomes `none` once and stays that way.
+        let reasoning = match llm.reasoning.as_deref().map(str::trim) {
+            None => config.llm.reasoning.clone(),
+            Some("") => String::new(),
+            Some(asked) => agentd_mcp::think::Reasoning::parse(asked)
+                .map_err(|said| (StatusCode::BAD_REQUEST, format!("[llm] reasoning: {said}")))?
+                .effort()
+                .to_owned(),
+        };
+        config.llm = LlmConfig { base, model: llm.model.trim().to_owned(), key, reasoning };
     }
 
     if let Some(camera) = update.camera {

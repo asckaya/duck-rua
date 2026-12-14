@@ -146,7 +146,7 @@ export type AsrConfig = SpeechConfig & { language: string };
 export type TtsConfig = SpeechConfig & { voice: string; format: string };
 
 export type Config = {
-  llm: { base: string; model: string; key_set: boolean };
+  llm: { base: string; model: string; key_set: boolean; reasoning: string };
   camera: { url: string; width: number };
   view: { host: string };
   asr: AsrConfig;
@@ -154,7 +154,7 @@ export type Config = {
 };
 
 export type ConfigPatch = {
-  llm?: { base: string; model: string; key: string | null };
+  llm?: { base: string; model: string; key: string | null; reasoning: string };
   camera?: { url: string; width: number };
   view?: { host: string };
   asr?: { base: string; model: string; key: string | null; language: string };
@@ -249,7 +249,7 @@ export async function getConfig(): Promise<{ config: Config; path: string }> {
   const flat = (raw.config ?? raw) as Partial<Config>;
   return {
     config: {
-      llm: { base: '', model: '', key_set: false, ...flat.llm },
+      llm: { base: '', model: '', key_set: false, reasoning: '', ...flat.llm },
       camera: { url: '', width: 512, ...flat.camera },
       view: { host: '', ...flat.view },
       asr: { base: '', model: '', key_set: false, language: 'zh', ...flat.asr },

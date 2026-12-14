@@ -6,6 +6,74 @@ use crate::catalog;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How hard the model is asked to think before it answers, in the words the OpenAI-compatible
+/// field `reasoning_effort` takes.
+///
+/// **The levels are the backend's, not ours.** Measured against this duck's gateway (LiteLLM in
+/// front of an SGLang server): an unknown value is refused by the backend with the list it does
+/// accept, and `none` is answered in two tokens where `minimal` to `high` spend about twenty on a
+/// one-line question. A gateway that does not know the field ignores it, which is why the failure
+/// mode is "no reasoning" rather than a broken turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reasoning {
+    /// Explicitly none: the field is sent, so a server whose default is to think is told not to.
+    Off,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Ultra,
+    Max,
+}
+
+impl Reasoning {
+    pub const ALL: [Reasoning; 8] = [
+        Reasoning::Off,
+        Reasoning::Minimal,
+        Reasoning::Low,
+        Reasoning::Medium,
+        Reasoning::High,
+        Reasoning::XHigh,
+        Reasoning::Ultra,
+        Reasoning::Max,
+    ];
+
+    /// `off` and `none` are the same setting: the first is what a person writes in the file, the
+    /// second is what the wire calls it.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let folded = text.trim().to_ascii_lowercase();
+        match folded.as_str() {
+            "none" | "off" => return Ok(Reasoning::Off),
+            "minimal" => return Ok(Reasoning::Minimal),
+            "low" => return Ok(Reasoning::Low),
+            "medium" => return Ok(Reasoning::Medium),
+            "high" => return Ok(Reasoning::High),
+            "xhigh" => return Ok(Reasoning::XHigh),
+            "ultra" => return Ok(Reasoning::Ultra),
+            "max" => return Ok(Reasoning::Max),
+            _ => {}
+        }
+        Err(format!(
+            "`{text}` is not a reasoning level. Use one of: {}",
+            Reasoning::ALL.map(Reasoning::effort).join(", ")
+        ))
+    }
+
+    pub fn effort(self) -> &'static str {
+        match self {
+            Reasoning::Off => "none",
+            Reasoning::Minimal => "minimal",
+            Reasoning::Low => "low",
+            Reasoning::Medium => "medium",
+            Reasoning::High => "high",
+            Reasoning::XHigh => "xhigh",
+            Reasoning::Ultra => "ultra",
+            Reasoning::Max => "max",
+        }
+    }
+}
+
 #[derive(serde::Serialize)]
 struct ChatBody<'a> {
     model: &'a str,
@@ -13,6 +81,10 @@ struct ChatBody<'a> {
     tools: &'a Value,
     tool_choice: &'a str,
     temperature: f32,
+    /// Absent when the file says nothing: the servers do not agree on a default, and inventing
+    /// one here would make this client's behaviour depend on which one it happens to talk to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
 }
 
 #[derive(Debug, Clone)]
@@ -20,6 +92,7 @@ pub struct Llm {
     pub base_url: String,
     pub model: String,
     key: Option<String>,
+    reasoning: Option<Reasoning>,
     client: reqwest::Client,
 }
 
@@ -37,7 +110,13 @@ impl Llm {
         if base_url.trim().is_empty() || model.trim().is_empty() {
             return Ok(None);
         }
-        Ok(Some(Self::new(base_url, model, config.llm.key.clone().filter(|key| !key.is_empty()))))
+        let reasoning = match config.llm.reasoning.trim() {
+            "" => None,
+            asked => Some(Reasoning::parse(asked).map_err(|said| format!("[llm] reasoning: {said}"))?),
+        };
+        Ok(Some(
+            Self::new(base_url, model, config.llm.key.clone().filter(|key| !key.is_empty())).with_reasoning(reasoning),
+        ))
     }
 
     pub fn new(base_url: impl Into<String>, model: impl Into<String>, key: Option<String>) -> Self {
@@ -46,8 +125,20 @@ impl Llm {
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             model: model.into(),
             key: key.filter(|key| !key.is_empty()),
+            reasoning: None,
             client,
         }
+    }
+
+    /// What to ask for, or nothing at all. `None` is kept distinct from `Off`: one says the file
+    /// has no opinion, the other says nobody should think.
+    pub fn with_reasoning(mut self, reasoning: Option<Reasoning>) -> Self {
+        self.reasoning = reasoning;
+        self
+    }
+
+    pub fn reasoning(&self) -> Option<Reasoning> {
+        self.reasoning
     }
 
     pub async fn ping(&self) -> Result<String, String> {
@@ -93,6 +184,7 @@ impl Llm {
             tools: catalog::openai_tools(),
             tool_choice: "auto",
             temperature: 0.2,
+            reasoning_effort: self.reasoning.map(Reasoning::effort),
         };
         let mut request = self.client.post(format!("{}/chat/completions", self.base_url));
         if let Some(key) = &self.key {
@@ -225,5 +317,33 @@ mod tests {
     fn a_reply_without_a_message_says_so_in_one_line() {
         let error = interpret(&json!({"error": "rate limited"})).expect_err("not a completion");
         assert!(error.starts_with("no message in the reply"), "{error}");
+    }
+
+    #[test]
+    fn a_level_is_the_wire_word_and_off_is_none() {
+        assert_eq!(Reasoning::parse("OFF").expect("off").effort(), "none");
+        assert_eq!(Reasoning::parse(" high ").expect("high").effort(), "high");
+        assert_eq!(Reasoning::parse("xhigh").expect("xhigh").effort(), "xhigh");
+        let said = Reasoning::parse("bogus").expect_err("unknown level");
+        assert!(said.contains("minimal, low, medium, high"), "{said}");
+    }
+
+    #[test]
+    fn the_request_says_nothing_about_thinking_unless_asked() {
+        let messages = vec![json!({ "role": "user", "content": "hi" })];
+        let body = |reasoning_effort: Option<&'static str>| {
+            serde_json::to_value(ChatBody {
+                model: "m",
+                messages: &messages,
+                tools: &json!([]),
+                tool_choice: "auto",
+                temperature: 0.2,
+                reasoning_effort,
+            })
+            .expect("json")
+        };
+        assert!(body(None).get("reasoning_effort").is_none(), "absent is not the same as none");
+        assert_eq!(body(Some("none"))["reasoning_effort"], "none");
+        assert_eq!(body(Some("high"))["reasoning_effort"], "high");
     }
 }

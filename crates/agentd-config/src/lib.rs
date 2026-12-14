@@ -138,6 +138,10 @@ pub struct LlmConfig {
     pub base: String,
     pub model: String,
     pub key: Option<String>,
+    /// How hard the model is asked to think before it answers: `off`, `minimal`, `low`, `medium`,
+    /// `high`, `xhigh`, `ultra` or `max`. Empty leaves it to the server, and an OpenAI-compatible
+    /// server that was never asked reasons not at all.
+    pub reasoning: String,
 }
 
 impl LlmConfig {
@@ -276,6 +280,16 @@ mod tests {
     }
 
     #[test]
+    fn a_file_written_before_reasoning_existed_still_loads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("agentd.toml");
+        std::fs::write(&path, "[llm]\nbase = \"http://x/v1\"\nmodel = \"m\"\n").expect("write");
+        let config = Config::load(&path).expect("load");
+        assert_eq!(config.llm.model, "m");
+        assert_eq!(config.llm.reasoning, "", "absent means the server decides, not `none`");
+    }
+
+    #[test]
     fn a_saved_config_round_trips_through_the_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("nested/agentd.toml");
@@ -284,6 +298,7 @@ mod tests {
                 base: "https://api.example.com/v1".into(),
                 model: "qwen3:8b".into(),
                 key: Some("sk-not-a-real-key".into()),
+                reasoning: "off".into(),
             },
             camera: CameraConfig { url: "http://127.0.0.1:8080/frame".into(), width: 640, degrade: true },
             ..Config::default()
@@ -299,6 +314,7 @@ mod tests {
                 base: "https://api.example.com/v1".into(),
                 model: "m".into(),
                 key: Some("sk-secret".into()),
+                reasoning: String::new(),
             },
             camera: CameraConfig::default(),
             ..Config::default()

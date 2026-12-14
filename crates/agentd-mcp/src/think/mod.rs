@@ -9,7 +9,7 @@ mod history;
 mod llm;
 mod render;
 
-pub use llm::{Call, Llm, Message};
+pub use llm::{Call, Llm, Message, Reasoning};
 pub use render::{Picture, pictures, render};
 
 const MAX_STEPS: usize = 8;

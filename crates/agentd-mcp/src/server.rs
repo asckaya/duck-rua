@@ -121,20 +121,18 @@ fn tools_for(names: &[&'static str], brief: bool, speaks: Speaks) -> Vec<Tool> {
         .filter(|tool| names.contains(&tool.name))
         .map(|tool| {
             let mut schema = match (tool.schema)() {
-                Value::Object(map) => map,
-                _ => serde_json::Map::new(),
+                Value::Object(map) => Value::Object(map),
+                _ => Value::Object(serde_json::Map::new()),
             };
             if tool.name == "act" && !speaks.do_command {
-                schema.remove("command");
-                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
-                    required.retain(|name| name != "command");
-                }
+                catalog::drop_member(&mut schema, "command");
             }
             let description = if brief {
                 tool.description.split_once(". ").map_or(tool.description, |(first, _)| first)
             } else {
                 tool.description
             };
+            let Value::Object(schema) = schema else { unreachable!("a schema is an object") };
             Tool::new(tool.name, description, schema)
         })
         .collect()
@@ -197,5 +195,21 @@ mod tests {
         let brief: usize = tools_for(&catalog::names(), true, Speaks::default()).iter().map(length).sum();
         assert!(brief < full / 2, "brief {brief} vs full {full}");
         assert!(tools_for(&catalog::names(), true, Speaks::default()).iter().all(|tool| length(tool) > 0));
+    }
+
+    /// The MCP face and the openai one must agree about a member the daemon refuses: both
+    /// drop it from `act`, and it comes back when the daemon takes it.
+    #[test]
+    fn a_member_the_daemon_refuses_leaves_the_mcp_schema() {
+        let act = |speaks: Speaks| {
+            tools_for(&["act"], false, speaks).into_iter().find(|tool| tool.name == "act").expect("act")
+        };
+        let old = act(Speaks { api: 65, do_command: false, ..Speaks::default() });
+        let current = act(Speaks::default());
+        let property = |tool: &Tool| {
+            tool.input_schema.get("properties").and_then(|properties| properties.get("command")).is_some()
+        };
+        assert!(!property(&old), "{:?}", old.input_schema.keys().collect::<Vec<_>>());
+        assert!(property(&current));
     }
 }

@@ -13,7 +13,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%h/agentd/bin/agentd --config %h/.config/agentd/agentd.toml --log warn serve --web
+# `--http` on the same address is what mounts the tools at `/mcp` next to the panel: one
+# process, one port, two faces. Without it the panel has no MCP endpoint at all.
+ExecStart=%h/agentd/bin/agentd --config %h/.config/agentd/agentd.toml --log warn serve --web --http 0.0.0.0:8770
 # Named on the command line because the account's own default is the only other candidate, and
 # a person reading this file should be able to see which file the panel is editing.
 # The agent reads `RUST_LOG` when `--log` is not given; `--log-format json` is what a collector

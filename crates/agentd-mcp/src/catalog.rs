@@ -357,7 +357,7 @@ pub fn openai_tools(speaks: Speaks) -> Value {
     )
 }
 
-fn drop_member(schema: &mut Value, member: &str) {
+pub(crate) fn drop_member(schema: &mut Value, member: &str) {
     if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         properties.remove(member);
     }

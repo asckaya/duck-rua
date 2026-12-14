@@ -34,13 +34,14 @@ as over stdio.
 
 Default bind is `127.0.0.1`; anything else prints one line at startup. No authentication.
 
-A request whose `Host` is not one of the loopback names the transport ships with, nor a name
-listed under `[panel] hosts`, is refused with `403` — the MCP transport's DNS-rebinding guard. A
-duck reached by its own address needs that address (or its name) in the settings:
+A request whose `Host` is an IP literal, `localhost`, or a name listed under `[panel] hosts` is
+served; anything else is refused with `403`. That is the DNS-rebinding guard — a page cannot make
+the duck answer to a name that is not its own, while a duck reached by its own address needs no
+setting at all:
 
 ```toml
 [panel]
-hosts = ["192.0.2.10", "radxa-zero3"]
+hosts = ["radxa-zero3"]
 ```
 
 ## Built-in loop

@@ -14,9 +14,10 @@ pub mod think;
 #[cfg(feature = "server")]
 pub mod server;
 
+/// Names the `Host` header may carry, on top of any bare address — [`host_is_allowed`] takes an
+/// IP literal as itself, so a duck reached by its own address needs nothing added here.
 pub fn allowed_hosts(extra: &[String]) -> Vec<String> {
-    let mut hosts =
-        vec!["localhost".to_owned(), "127.0.0.1".to_owned(), "::1".to_owned(), "0.0.0.0".to_owned(), "::".to_owned()];
+    let mut hosts = vec!["localhost".to_owned()];
     for host in extra {
         let host = host.trim();
         if !host.is_empty() && !hosts.iter().any(|known| known == host) {

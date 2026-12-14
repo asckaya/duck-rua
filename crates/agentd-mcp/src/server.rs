@@ -74,13 +74,17 @@ pub fn streamable_http_with(
     enabled: Vec<&'static str>,
     brief: bool,
 ) -> axum::Router {
+    use axum::response::IntoResponse;
     use rmcp::transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     };
 
     let mut config = StreamableHttpServerConfig::default();
     config.json_response = true;
-    config.allowed_hosts = crate::allowed_hosts(hosts);
+    // rmcp's own list is exact-string matching, so it cannot say "any address" — a duck reached
+    // by its own IP would be refused. The guard below is the one this deployment already means:
+    // an address is itself, and a name must be one the settings list.
+    config = config.disable_allowed_hosts();
     let enabled = Arc::new(enabled);
 
     let service = StreamableHttpService::new(
@@ -88,7 +92,21 @@ pub fn streamable_http_with(
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    axum::Router::new().route("/mcp", axum::routing::any_service(service))
+    let allowed = Arc::new(crate::allowed_hosts(hosts));
+    axum::Router::new().route("/mcp", axum::routing::any_service(service)).layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let allowed = Arc::clone(&allowed);
+            async move {
+                let host = request.headers().get(axum::http::header::HOST).and_then(|value| value.to_str().ok());
+                if crate::host_is_allowed(host, &allowed) {
+                    next.run(request).await
+                } else {
+                    (axum::http::StatusCode::FORBIDDEN, "the Host header names a host this deployment does not serve")
+                        .into_response()
+                }
+            }
+        },
+    ))
 }
 
 #[cfg(feature = "http")]

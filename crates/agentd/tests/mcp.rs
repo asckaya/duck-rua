@@ -8,9 +8,34 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-const TOOLS: [&str; 22] = [
-    "observe", "where", "see", "scan", "head", "step", "goto", "place", "drive", "act", "wait", "cancel", "stop",
-    "say", "speak", "settle", "play", "face", "volume", "posture", "mode", "autonomy",
+const TOOLS: [&str; 27] = [
+    "observe",
+    "where",
+    "see",
+    "scan",
+    "head",
+    "step",
+    "goto",
+    "place",
+    "drive",
+    "act",
+    "wait",
+    "cancel",
+    "stop",
+    "say",
+    "speak",
+    "settle",
+    "play",
+    "face",
+    "volume",
+    "posture",
+    "mode",
+    "autonomy",
+    "skills",
+    "policy_list",
+    "policy_load",
+    "skill_add",
+    "skill_remove",
 ];
 
 struct Client {
@@ -203,4 +228,112 @@ async fn nonsense_is_an_error_and_the_server_keeps_serving() {
     let alive = client.request("tools/call", json!({"name": "where", "arguments": {}})).await;
     let text = alive["result"]["content"][0]["text"].as_str().unwrap_or_default();
     assert!(text.contains('x'), "the server should still be serving: {alive}");
+}
+
+/// The policy tools end to end: MCP in, `robot.*` calls out, and the daemon's own sentences back.
+#[tokio::test]
+async fn a_skill_can_be_added_listed_and_removed_through_the_protocol() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (socket, control) = fake_daemon(dir.path()).await;
+    let mut client = Client::connected(&socket).await;
+
+    let listed = client.request("tools/call", json!({"name": "skills", "arguments": {}})).await;
+    let text = listed["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_ne!(listed["result"]["isError"], json!(true), "{text}");
+    assert!(text.contains("standup"), "the config's skills: {text}");
+
+    // A new name with no length is refused here, before anything crosses the wire.
+    let no_length = client
+        .request(
+            "tools/call",
+            json!({"name": "skill_add", "arguments": {"name": "jump", "path": "/home/microduck/shengren/jump_obs.onnx"}}),
+        )
+        .await;
+    let text = no_length["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_eq!(no_length["result"]["isError"], json!(true), "{text}");
+    assert!(text.contains("`duration` is required"), "{text}");
+    assert!(control.writes().is_empty(), "a refused call must not reach the daemon");
+
+    let added = client
+        .request(
+            "tools/call",
+            json!({"name": "skill_add", "arguments": {
+                "name": "jump",
+                "path": "/home/microduck/shengren/jump_obs.onnx",
+                "duration": 1.0,
+                "unwind_s": 0.5,
+            }}),
+        )
+        .await;
+    let text = added["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_ne!(added["result"]["isError"], json!(true), "{text}");
+    assert!(text.contains("`jump`"), "{text}");
+
+    let writes = control.writes();
+    assert_eq!(writes.len(), 1, "one call, one wire message: {writes:?}");
+    assert_eq!(writes[0].name, "jump");
+    assert_eq!(writes[0].duration, Some(1.0));
+    assert_eq!(writes[0].unwind_s, Some(0.5));
+    assert_eq!(writes[0].path.as_deref(), Some("/home/microduck/shengren/jump_obs.onnx"));
+    assert!(!writes[0].overridden, "a client cannot make an entry an override");
+
+    let remove = client.request("tools/call", json!({"name": "skill_remove", "arguments": {"name": "jump"}})).await;
+    let text = remove["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_ne!(remove["result"]["isError"], json!(true), "{text}");
+    assert_eq!(control.removals(), vec!["jump".to_owned()]);
+}
+
+/// A slot swap carries the absolute path and the slot name, and a relative one never leaves here.
+#[tokio::test]
+async fn a_policy_slot_can_be_swapped_through_the_protocol() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (socket, control) = fake_daemon(dir.path()).await;
+    let mut client = Client::connected(&socket).await;
+
+    let listed = client.request("tools/call", json!({"name": "policy_list", "arguments": {}})).await;
+    let text = listed["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("mode walk"), "{text}");
+
+    let relative = client
+        .request("tools/call", json!({"name": "policy_load", "arguments": {"slot": "walk", "path": "walk.onnx"}}))
+        .await;
+    let text = relative["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_eq!(relative["result"]["isError"], json!(true), "{text}");
+    assert!(text.contains("must be absolute"), "{text}");
+    assert!(control.loads().is_empty(), "a relative path must not reach the daemon");
+
+    let swapped = client
+        .request(
+            "tools/call",
+            json!({"name": "policy_load", "arguments": {"slot": "walk", "path": "/opt/robot/policies/current/alpha_walking.onnx"}}),
+        )
+        .await;
+    let text = swapped["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_ne!(swapped["result"]["isError"], json!(true), "{text}");
+
+    let loads = control.loads();
+    assert_eq!(loads.len(), 1, "{loads:?}");
+    assert_eq!(loads[0].0, "walk");
+    assert_eq!(loads[0].1.as_deref(), Some("/opt/robot/policies/current/alpha_walking.onnx"));
+}
+
+/// A built-in has no entry to remove, and the tool says so instead of asking the daemon.
+#[tokio::test]
+async fn a_built_in_skill_is_refused_before_it_reaches_the_daemon() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let control = agentd_test_support::serve_unix(
+        &socket,
+        FakeOptions { built_in: vec!["sit_toggle".to_owned()], ..FakeOptions::default() },
+    )
+    .await
+    .expect("fake robotd");
+    let mut client = Client::connected(&socket).await;
+
+    let answer =
+        client.request("tools/call", json!({"name": "skill_remove", "arguments": {"name": "sit_toggle"}})).await;
+    let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_eq!(answer["result"]["isError"], json!(true), "{text}");
+    assert!(text.contains("built in"), "{text}");
+    assert!(control.removals().is_empty());
 }

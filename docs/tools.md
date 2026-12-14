@@ -2,7 +2,7 @@
 
 > **English** · [中文](zh-CN/tools.md)
 
-22 tools, one catalog: `crates/agentd-mcp/src/catalog.rs` holds every name, description and schema.
+27 tools, one catalog: `crates/agentd-mcp/src/catalog.rs` holds every name, description and schema.
 This page covers what the catalog cannot: jobs and stop reasons.
 
 Motion tools (`goto`, `step`, `drive`, `scan`, `place goto`) return a job id at once and run in the
@@ -29,10 +29,22 @@ background; `wait` collects the result.
 | `sound` | say, volume |
 | `speech` | speak |
 | `light` | face |
-| `config` | mode, autonomy |
+| `config` | mode, autonomy, skills, policy_list, policy_load, skill_add, skill_remove |
 
 `--tools all,-camera` is a duck without a camera; `--tools always,locomotion` is a navigation-only
 surface. Names work too (`--tools all,-play`). Unknown names fail at startup.
+
+## Policies and skills
+
+`skills` and `policy_list` read what the body is running; `policy_load`, `skill_add` and
+`skill_remove` change it. Every write is one IPC call and `robotd` owns the file: it writes
+`robotd.toml` and reloads itself, so nothing restarts here and this process never needs a write
+handle on `/etc`.
+
+What the daemon will not take comes back as its own sentence rather than a guess from here: a
+graph that is not `obs[1,61] -> actions[1,14]`, a live swap while it is driving, a built-in skill
+(`ground_pick`, `sit_toggle`) that has no entry to remove. `policy_load` needs an absolute path —
+the daemon resolves nothing relative, because its working directory is not the caller's.
 
 ## Stop reasons
 

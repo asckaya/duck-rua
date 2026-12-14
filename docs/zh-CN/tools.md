@@ -2,7 +2,7 @@
 
 > [English](../tools.md) · **中文**
 
-22 个工具，唯一来源是 `crates/agentd-mcp/src/catalog.rs`。这里只讲 job 和 stop。
+27 个工具，唯一来源是 `crates/agentd-mcp/src/catalog.rs`。这里只讲 job 和 stop。
 
 移动类（`goto`、`step`、`drive`、`scan`、`place goto`）立刻返回 job id，`wait` 收集结果。
 
@@ -11,6 +11,16 @@
 - `cancel` 结束指定 job；不带 id 结束全部并停车。
 - 手柄或面板 teleop 会抢占（`preempted`）。
 - `executed` 说明是否真的发过命令：`none` / `some` / `unknown`。
+
+## 策略与技能
+
+`skills` 和 `policy_list` 是读；`policy_load`、`skill_add`、`skill_remove` 是写。每一次写都是一个 IPC
+调用，文件归 `robotd` 管：它自己写 `robotd.toml` 再 reload，所以这里不用重启任何东西，也不需要
+`/etc` 的写权限。
+
+守护进程不接受的，原样转述而不在这里猜：图不是 `obs[1,61] -> actions[1,14]`；正在驱动时热换；内置技能
+（`ground_pick`、`sit_toggle`）没有条目可删。`policy_load` 要绝对路径 —— 守护进程不解析相对路径，它的工作
+目录不是调用方的。
 
 ## Stop 原因
 

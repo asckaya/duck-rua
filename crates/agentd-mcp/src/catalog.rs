@@ -185,9 +185,37 @@ const AUTONOMY: &str = "Hand the body to the duck's own program (`on: true`) or 
      movement tool here yields instead of fighting it — the gate reports `yielded`. Use it for \
      a duck that should wander on its own, and take it back before asking for anything precise.";
 
+const SKILLS: &str = "What this duck answers to by name: the one-shot skills in its config — each with how long \
+     it runs, whether it winds down, and which `.onnx` backs it — plus the ones the daemon drives \
+     itself. Read it before `act` when you are unsure a name exists, and after `skill_add` to see \
+     the entry land. `act` refuses an unknown name with this list anyway.";
+
+const POLICY_LIST: &str = "Which `.onnx` each slot is actually running — `walk`, `stand`, `sitstand`, `kick_left`, \
+     `kick_right`, `roulade`, `ground_pick` — the drive mode, and why a slot fell back to the \
+     default when an override failed to load. This is the map from intent to file, not to \
+     behaviour: what the body does from there is `act`, `step` and `drive`.";
+
+const POLICY_LOAD: &str = "Put a different `.onnx` in one slot, live. The daemon writes its config entry and reloads \
+     itself, so the change survives a reboot and needs no restart from anything here; `none` in \
+     `path` empties the slot. Swap `walk` to try a gait you just copied over, `roulade` to put a \
+     roll behind that button. The daemon refuses a graph that is not 61 signals in and 14 out, and \
+     refuses while it is driving — the refusal names which.";
+
+const SKILL_ADD: &str = "Make an `.onnx` into a skill `robot.do` answers to, or change one this duck already has — \
+     this is how a jump becomes something to ask for. Give `name`, the absolute `path` on the \
+     robot, and how many seconds it runs; the twist it is fed, its unwind and its own scale only \
+     when the policy wants them. One call: the daemon writes its config and reloads, so nothing \
+     restarts, and a graph that does not fit the body is refused with the reason rather than \
+     installed.";
+
+const SKILL_REMOVE: &str = "Forget a skill this duck's config added. Built-ins the daemon implements itself — \
+     `ground_pick`, `sit_toggle` — cannot be removed, and the answer says so rather than failing \
+     quietly. The `.onnx` on disk is left alone: this removes the entry, not the file.";
+
 use crate::tools::{
     ActArgs, AutonomyArgs, CancelArgs, DriveArgs, FaceArgs, GotoArgs, HeadArgs, ModeArgs, PlaceArgs, PlayArgs,
-    PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SpeakArgs, StepArgs, VolumeArgs, WaitArgs, WhereArgs,
+    PolicyListArgs, PolicyLoadArgs, PostureArgs, SayArgs, ScanArgs, SeeArgs, SettleArgs, SkillAddArgs, SkillRemoveArgs,
+    SkillsArgs, SpeakArgs, StepArgs, VolumeArgs, WaitArgs, WhereArgs,
 };
 
 pub const CATALOG: &[ToolDef] = &[
@@ -232,6 +260,31 @@ pub const CATALOG: &[ToolDef] = &[
         category: Category::Config,
         description: AUTONOMY,
         schema: || schema_of::<AutonomyArgs>(),
+    },
+    ToolDef { name: "skills", category: Category::Config, description: SKILLS, schema: || schema_of::<SkillsArgs>() },
+    ToolDef {
+        name: "policy_list",
+        category: Category::Config,
+        description: POLICY_LIST,
+        schema: || schema_of::<PolicyListArgs>(),
+    },
+    ToolDef {
+        name: "policy_load",
+        category: Category::Config,
+        description: POLICY_LOAD,
+        schema: || schema_of::<PolicyLoadArgs>(),
+    },
+    ToolDef {
+        name: "skill_add",
+        category: Category::Config,
+        description: SKILL_ADD,
+        schema: || schema_of::<SkillAddArgs>(),
+    },
+    ToolDef {
+        name: "skill_remove",
+        category: Category::Config,
+        description: SKILL_REMOVE,
+        schema: || schema_of::<SkillRemoveArgs>(),
     },
 ];
 

@@ -6,9 +6,10 @@ use duck_ipc_proto::vetbook::Vetbook;
 use duck_ipc_proto::{
     API_VERSION, AutonomyParams, Call, ChoraleParams, ChoralePieces, ChoraleResult, DoParams, EnableParams,
     FlashlightParams, HeadParams, HealthResult, HelloParams, IntentResult, LaserTrackParams, LaserTrackResult,
-    LookParams, LookResult, ModeResult, ModelResult, MouthParams, MoveParams, PadBindingsResult, PoliciesResult,
-    PoseParams, RebootMotorsParams, RobotState, SetModeParams, SkillsResult, SoccerParams, SoundParams, SoundTag,
-    SubscribeParams, SubscribeResult, ThereminParams, ThereminResult, VolumeParams, VolumeResult,
+    LoadPolicyParams, LookParams, LookResult, ModeResult, ModelResult, MouthParams, MoveParams, PadBindingsResult,
+    PoliciesResult, PoseParams, RebootMotorsParams, RobotState, SetModeParams, SkillNameParams, SkillParams,
+    SkillsResult, SoccerParams, SoundParams, SoundTag, SubscribeParams, SubscribeResult, ThereminParams,
+    ThereminResult, VolumeParams, VolumeResult,
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
@@ -399,6 +400,22 @@ impl Duck {
         self.inner.watches.skills.subscribe()
     }
 
+    /// Every skill with its file and timing — `skills()` is the names alone.
+    pub fn skills_table(&self) -> Option<Arc<SkillsResult>> {
+        self.inner.watches.skills.borrow().clone()
+    }
+
+    /// Ask the daemon now rather than reading the polled copy. What a tool that has just written
+    /// an entry needs: the watch is refreshed on the poll interval, so a read straight after a
+    /// write would otherwise answer with the state before it.
+    pub async fn skills_now(&self) -> Result<SkillsResult, IpcError> {
+        self.inner.rpc().call_as(Call::RobotSkills).await
+    }
+
+    pub async fn policies_now(&self) -> Result<PoliciesResult, IpcError> {
+        self.inner.rpc().call_as(Call::RobotPolicies).await
+    }
+
     pub async fn skills_settled(&self, patience: Duration) -> Arc<Vec<String>> {
         let mut rx = self.skills_rx();
         if rx.borrow().is_none() {
@@ -518,6 +535,23 @@ impl Duck {
 
     pub async fn do_skill(&self, skill: &str, command: Option<[f64; 3]>) -> Result<IntentResult, IpcError> {
         self.inner.rpc().call_as(Call::RobotDo(DoParams { skill: skill.to_owned(), command })).await
+    }
+
+    /// Run a different `.onnx` in one slot. The daemon writes the config entry and reloads
+    /// itself, so there is no separate reload to forget; `"none"` empties the slot.
+    pub async fn load_policy(&self, slot: &str, path: &str) -> Result<IntentResult, IpcError> {
+        let params = LoadPolicyParams { slot: Some(slot.to_owned()), path: Some(path.to_owned()) };
+        self.inner.rpc().call_as(Call::RobotLoadPolicy(params)).await
+    }
+
+    /// Add a skill, or change one that exists: one call, because the daemon owns both the file
+    /// write and the reload that makes it live.
+    pub async fn set_skill(&self, params: SkillParams) -> Result<IntentResult, IpcError> {
+        self.inner.rpc().call_as(Call::RobotSetSkill(params)).await
+    }
+
+    pub async fn remove_skill(&self, name: &str) -> Result<IntentResult, IpcError> {
+        self.inner.rpc().call_as(Call::RobotRemoveSkill(SkillNameParams { name: name.to_owned() })).await
     }
 
     pub async fn mode(&self) -> Result<ModeResult, IpcError> {

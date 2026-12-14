@@ -144,7 +144,7 @@ async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
     assert_eq!(asked.len(), 2, "one turn for the call, one for the answer");
     assert_eq!(asked[0]["model"], json!("mock"));
     assert!(
-        asked[0]["tools"].as_array().is_some_and(|tools| tools.len() == 22),
+        asked[0]["tools"].as_array().is_some_and(|tools| tools.len() == 27),
         "the model must be offered the whole catalog: {:?}",
         asked[0]["tools"].as_array().map(Vec::len)
     );

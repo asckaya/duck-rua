@@ -131,6 +131,21 @@ impl Control {
     pub fn applied(&self) -> MoveParams {
         self.sim.lock().unwrap().applied
     }
+
+    /// The `(slot, path)` pairs the policy writer was asked for, in order.
+    pub fn loads(&self) -> Vec<(String, Option<String>)> {
+        self.sim.lock().unwrap().loads.clone()
+    }
+
+    /// Every `robot.setSkill` that arrived, so a test can assert the parameters and not only the
+    /// sentence the tool said back.
+    pub fn writes(&self) -> Vec<duck_ipc_proto::SkillParams> {
+        self.sim.lock().unwrap().writes.clone()
+    }
+
+    pub fn removals(&self) -> Vec<String> {
+        self.sim.lock().unwrap().removals.clone()
+    }
 }
 
 fn wrap(mut angle: f64) -> f64 {
@@ -172,6 +187,11 @@ struct Sim {
     client: Option<String>,
     skills: Vec<String>,
     built_in: Vec<String>,
+    /// What the policy and skill writers were asked for, so a test can assert what crossed the
+    /// wire rather than only what the tool said back.
+    loads: Vec<(String, Option<String>)>,
+    writes: Vec<duck_ipc_proto::SkillParams>,
+    removals: Vec<String>,
 }
 
 impl Sim {
@@ -203,6 +223,9 @@ impl Sim {
             client: None,
             skills: options.skills.clone(),
             built_in: options.built_in.clone(),
+            loads: Vec::new(),
+            writes: Vec::new(),
+            removals: Vec::new(),
         }
     }
 
@@ -501,6 +524,30 @@ where
                         }
                         Call::RobotPolicies => Ok(serde_json::to_value(sim.policies()).unwrap()),
                         Call::RobotSkills => Ok(serde_json::to_value(sim.skill_table()).unwrap()),
+                        Call::RobotLoadPolicy(params) => {
+                            sim.loads.push((params.slot.unwrap_or_default(), params.path));
+                            Ok(serde_json::to_value(duck_ipc_proto::IntentResult::accepted()).unwrap())
+                        }
+                        Call::RobotSetSkill(params) => {
+                            if !sim.skills.contains(&params.name) {
+                                sim.skills.push(params.name.clone());
+                            }
+                            sim.writes.push(params);
+                            Ok(serde_json::to_value(duck_ipc_proto::IntentResult::accepted()).unwrap())
+                        }
+                        Call::RobotRemoveSkill(params) => {
+                            let answer = if sim.built_in.contains(&params.name) {
+                                duck_ipc_proto::IntentResult {
+                                    accepted: false,
+                                    reason: Some(format!("`{}` is built in", params.name)),
+                                }
+                            } else {
+                                sim.skills.retain(|name| name != &params.name);
+                                sim.removals.push(params.name.clone());
+                                duck_ipc_proto::IntentResult::accepted()
+                            };
+                            Ok(serde_json::to_value(answer).unwrap())
+                        }
                         Call::PadBindings => Ok(serde_json::to_value(sim.bindings()).unwrap()),
                         Call::RobotHealth => Ok(serde_json::to_value(sim.health()).unwrap()),
                         Call::RobotStop => {

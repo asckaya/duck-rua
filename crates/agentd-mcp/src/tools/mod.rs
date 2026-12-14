@@ -17,12 +17,14 @@ mod jobs;
 mod look;
 mod motion;
 mod places;
+mod policy;
 mod talk;
 
 pub use self::body::{AutonomyArgs, FaceArgs, ModeArgs, PlayArgs, PostureArgs, SettleArgs, VolumeArgs};
 pub use self::look::{HeadArgs, NO_OBSERVATION_TEXT, SeeArgs, WhereArgs};
 pub use self::motion::{DriveArgs, GotoArgs, ScanArgs, StepArgs};
 pub use self::places::PlaceArgs;
+pub use self::policy::{PolicyListArgs, PolicyLoadArgs, SkillAddArgs, SkillRemoveArgs, SkillsArgs};
 
 /// Bounds on waiting for the two things a fresh connection does not have yet. Same figures as
 /// the CLI, for the same reason: the robot is answering, so "nothing yet" is not an answer.
@@ -132,7 +134,9 @@ impl Tools {
             "scan" => scan, "goto" => goto, "place" => place, "step" => step, "drive" => drive,
             "act" => act, "speak" => speak, "settle" => settle_body, "play" => play,
             "face" => face, "volume" => volume, "posture" => posture, "mode" => drive_mode,
-            "autonomy" => autonomy, "wait" => wait, "cancel" => cancel;
+            "autonomy" => autonomy, "wait" => wait, "cancel" => cancel,
+            "skills" => skills, "policy_list" => policy_list, "policy_load" => policy_load,
+            "skill_add" => skill_add, "skill_remove" => skill_remove;
             sync "say" => say,
         )
     }

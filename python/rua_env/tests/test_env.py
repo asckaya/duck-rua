@@ -1,9 +1,9 @@
 """The environment contract: one episode, a fresh world, eight of them at once."""
 
-import base64
 import time
 
 import anyio
+import msgspec
 import pytest
 
 from rua_env import (
@@ -89,7 +89,8 @@ async def test_tools_are_the_daemons_schemas(tmp_path):
     async with DuckEnv() as env:
         tools = await env.tools()
         names = {tool["name"] for tool in tools}
-        assert len(names) == 22
+        assert len(names) == len(tools) == 27
+        assert {"skills", "policy_list", "policy_load", "skill_add", "skill_remove"} <= names
         assert {"observe", "step", "goto", "wait", "cancel"} <= names
         assert all("inputSchema" in tool for tool in tools)
 
@@ -281,26 +282,21 @@ async def test_a_seeded_start_pose_is_reproducible(tmp_path):
 
 async def test_an_image_survives_the_wrapper():
     class Picture:
-        async def request(self, method, params=None):
-            return {
-                "result": {
-                    "content": [
-                        {"type": "text", "text": "a picture"},
-                        {"type": "image", "mimeType": "image/png", "data": base64.b64encode(b"png").decode()},
-                    ],
-                    "structuredContent": {"code": "ok"},
+        async def call(self, tool, args):
+            return msgspec.json.encode(
+                {
+                    "text": "a picture",
+                    "images": [{"mime": "image/png", "data_base64": b"png"}],
+                    "code": "ok",
+                    "failed": False,
+                    "job": 73,
                 }
-            }
-
-        async def notify(self, method, params=None):
-            return None
-
-        async def close(self):
-            return None
+            ).decode()
 
     result = await Duck(Picture()).call("see")
     assert result.code == "ok"
     assert result.text == "a picture"
+    assert result.job == 73
     assert result.image_count == 1 and result.images[0].data == b"png"
 
 
@@ -349,3 +345,33 @@ async def test_the_fake_has_a_map():
     async with DuckEnv(speed=20) as env:
         assert (await env.call("place", action="remember", name="home")).code == "ok"
         assert (await env.call("place", action="goto", name="home")).code == "ok"
+
+
+async def test_pool_releases_every_slot_if_one_reset_fails(monkeypatch):
+    pool = EnvPool(3)
+
+    async def fail():
+        raise RuntimeError("boot failed")
+
+    monkeypatch.setattr(pool._envs[1], "reset", fail)
+    with pytest.raises(ExceptionGroup, match="TaskGroup"):
+        await pool.reset()
+    assert all(env._duck is None for env in pool._envs)
+
+
+async def test_auto_wait_scores_the_completed_action_once():
+    class Fake:
+        async def call(self, tool, **arguments):
+            if tool == "step":
+                return ToolResult(text="accepted", job=12)
+            if tool == "wait":
+                return ToolResult(text="blocked", failed=True, code="refused")
+            return ToolResult(text="{}")
+
+    env = DuckEnv(task=Task(shaping=lambda step, _: -1 if step.failed else 0))
+    env._duck = Fake()
+    result = await env.step_tool("step", forward=0.1)
+    assert result.reward == -1
+    assert not env.episode().calls("wait")
+    (action,) = env.episode().calls("step")
+    assert action.job == 12 and action.code == "refused"

@@ -44,10 +44,7 @@ export function MapView({ observation }: { observation: Observation | null }) {
     if (width < 2 || height < 2) return;
 
     const ratio = window.devicePixelRatio || 1;
-    if (
-      surface.width !== Math.round(width * ratio) ||
-      surface.height !== Math.round(height * ratio)
-    ) {
+    if (surface.width !== Math.round(width * ratio) || surface.height !== Math.round(height * ratio)) {
       surface.width = Math.round(width * ratio);
       surface.height = Math.round(height * ratio);
     }
@@ -64,16 +61,18 @@ export function MapView({ observation }: { observation: Observation | null }) {
     const sx = (x: number) => cx + (x - pose.x) * SCALE;
     const sy = (y: number) => cy - (y - pose.y) * SCALE;
 
-    // Keep the trail while the duck walks; drop it when the frame jumps (a restart, a re-home).
-    if (previous.current) {
-      const jump = Math.hypot(pose.x - previous.current.x, pose.y - previous.current.y);
-      if (jump > 1.5) trail.current = [];
-    }
-    previous.current = { x: pose.x, y: pose.y };
-    const tail = trail.current[trail.current.length - 1];
-    if (!tail || Math.hypot(pose.x - tail.x, pose.y - tail.y) > 0.01) {
-      trail.current.push({ x: pose.x, y: pose.y });
-      if (trail.current.length > TRAIL_MAX) trail.current.shift();
+    if (observation) {
+      // Keep the trail while the duck walks; drop it when the frame jumps (a restart, a re-home).
+      if (previous.current) {
+        const jump = Math.hypot(pose.x - previous.current.x, pose.y - previous.current.y);
+        if (jump > 1.5) trail.current = [];
+      }
+      previous.current = { x: pose.x, y: pose.y };
+      const tail = trail.current[trail.current.length - 1];
+      if (!tail || Math.hypot(pose.x - tail.x, pose.y - tail.y) > 0.01) {
+        trail.current.push({ x: pose.x, y: pose.y });
+        if (trail.current.length > TRAIL_MAX) trail.current.shift();
+      }
     }
 
     // 1 m grid, with every fifth line darker so distance is readable without counting.
@@ -128,6 +127,8 @@ export function MapView({ observation }: { observation: Observation | null }) {
       }
       ctx.globalAlpha = 1;
     }
+
+    if (!observation) return;
 
     // The origin: where the duck woke up, and the only fixed point in this frame.
     const hx = sx(0);
@@ -209,8 +210,8 @@ export function MapView({ observation }: { observation: Observation | null }) {
         role="img"
       />
       {!observation && (
-        <div className="absolute inset-0 grid place-items-center font-mono text-[11px] text-ink-3">
-          {t('还没有里程计数据', 'no odometry yet')}
+        <div className="absolute inset-0 grid place-items-center text-sm text-ink-3">
+          <span className="bg-well px-3 py-1 text-xs">{t('暂无里程计数据', 'No odometry data')}</span>
         </div>
       )}
     </div>

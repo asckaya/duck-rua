@@ -2,11 +2,22 @@ import { useEffect, useRef, useState } from 'react';
 import type { Status } from './api';
 import { shotUrl, type Entry } from './entries';
 import { useT } from './i18n';
-import { DuckMark } from './icons';
+import { Mark, Waveform } from './icons';
 import { Button, Dot, IconButton, Kbd, Num, cn } from './ui';
 import { useDictation } from './useSpeech';
 import type { useRecorder } from './useRecorder';
-import { CornerDownRight, ImageIcon, Send, Square, Terminal, Trash2, Volume2, VolumeX } from 'lucide-react';
+import {
+  MessageCircle,
+  ArrowUpRight,
+  CornerDownRight,
+  ImageIcon,
+  Send,
+  Square,
+  Terminal,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 
 /** The three things worth trying first, in the panel's language. */
 const EXAMPLES: Array<[string, string]> = [
@@ -37,7 +48,7 @@ type Props = {
 function Line({ entry, onExpand }: { entry: Entry; onExpand: Props['onExpand'] }) {
   const t = useT();
   if (entry.kind === 'note') {
-    return <div className="px-2 py-0.5 text-center font-mono text-[9.5px] leading-relaxed text-ink-3">{entry.text}</div>;
+    return <div className="px-2 py-0.5 text-center text-xs leading-relaxed text-ink-3">{entry.text}</div>;
   }
 
   if (entry.kind === 'call') {
@@ -52,11 +63,16 @@ function Line({ entry, onExpand }: { entry: Entry; onExpand: Props['onExpand'] }
 
   if (entry.kind === 'result') {
     return (
-      <div className={cn('mx-1 overflow-hidden rounded-lg border', entry.failed ? 'border-rust/35' : 'border-line-soft')}>
+      <div
+        className={cn(
+          'mx-1 overflow-hidden rounded-lg border',
+          entry.failed ? 'border-rust/35' : 'border-line-soft',
+        )}
+      >
         <div className="flex items-center gap-1.5 border-b border-line-soft bg-raise/50 px-2 py-1">
           <Terminal size={10} className={entry.failed ? 'text-rust' : 'text-ink-3'} />
           <span className="font-mono text-[10px] text-ink-2">{entry.name}</span>
-          {entry.failed ? <span className="font-mono text-[9px] text-rust">failed</span> : null}
+          {entry.failed ? <span className="text-[11px] text-rust">failed</span> : null}
         </div>
         <pre className="whitespace-pre-wrap break-words px-2 py-1.5 font-mono text-[10.5px] leading-[1.55] text-ink-2">
           {entry.text}
@@ -70,15 +86,18 @@ function Line({ entry, onExpand }: { entry: Entry; onExpand: Props['onExpand'] }
                 className="group relative overflow-hidden rounded-md border border-line-soft"
                 onClick={() => onExpand(shotUrl(shot), `${entry.name} ${index + 1}`)}
               >
-                <img src={shotUrl(shot)} alt="" className="h-24 w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                <img
+                  src={shotUrl(shot)}
+                  alt=""
+                  className="h-24 w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
               </button>
             ))}
           </div>
         )}
         {entry.more > 0 && (
-          <div className="flex items-center gap-1 px-2 pb-1.5 font-mono text-[9px] text-ink-3">
-            <ImageIcon size={9} />{' '}
-            {t('还有 {n} 张没取', '{n} more not fetched', { n: entry.more })}
+          <div className="flex items-center gap-1 px-2 pb-1.5 text-[11px] text-ink-3">
+            <ImageIcon size={9} /> {t('还有 {n} 张没取', '{n} more not fetched', { n: entry.more })}
           </div>
         )}
       </div>
@@ -96,12 +115,12 @@ function Line({ entry, onExpand }: { entry: Entry; onExpand: Props['onExpand'] }
         )}
         aria-hidden="true"
       >
-        {mine ? <span className="size-1.5 rounded-full bg-pond" /> : <DuckMark size={12} className="text-bill" />}
+        {mine ? <span className="size-1.5 rounded-full bg-pond" /> : <Mark size={13} className="text-pond" />}
       </span>
       <div className={cn('min-w-0 max-w-[calc(100%-1.75rem)]', mine && 'text-right')}>
         <div
           className={cn(
-            'inline-block rounded-xl border px-2.5 py-1.5 text-left text-[12.5px] leading-[1.6]',
+            'inline-block rounded-xl border px-2.5 py-1.5 text-left text-sm leading-[1.6]',
             mine && 'rounded-tr-sm border-pond/25 bg-pond/10 text-ink',
             heard && 'rounded-tl-sm border-line-soft bg-raise/40 italic text-ink-2',
             !mine && !heard && 'rounded-tl-sm border-line bg-raise text-ink',
@@ -109,7 +128,8 @@ function Line({ entry, onExpand }: { entry: Entry; onExpand: Props['onExpand'] }
         >
           {entry.text}
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[8.5px] tracking-wide text-ink-3/70"
+        <div
+          className="mt-0.5 flex items-center gap-1.5 text-[11px] tracking-wide text-ink-3"
           style={{ justifyContent: mine ? 'flex-end' : 'flex-start' }}
         >
           <span>{entry.at}</span>
@@ -195,20 +215,20 @@ export function Talk({
             ? dictation.error
             : dictation.listening
               ? dictation.interim || t('在听…', 'listening…')
-              : dictation.supported
-                ? t('可以按住说话，也可以打字', 'hold to talk, or just type')
-                : t('这个浏览器没有语音输入，打字也一样', 'this browser has no dictation; typing works the same');
+              : hold
+                ? t('按住麦克风说话', 'Hold the mic to talk')
+                : dictation.supported
+                  ? t('点击麦克风开始听写', 'Click the mic to dictate')
+                  : t('当前浏览器仅支持文字输入', 'Text input only');
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('对话', 'Conversation')}>
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <span className="grid size-5 place-items-center rounded-[4px] border border-line font-ming text-[10px] text-ink-2">
-          {t('口', 'M')}
-        </span>
-        <h2 className="text-[12px] tracking-[0.02em] text-ink">{t('说话', 'Talk')}</h2>
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line-soft px-4">
+        <MessageCircle size={18} />
+        <h2 className="text-[14px] font-medium">{t('对话', 'Chat')}</h2>
         <Dot tone={busy ? 'ok' : 'idle'} pulse={busy} />
-        <span className="font-mono text-[9px] text-ink-3">{busy ? t('在想', 'thinking') : t('待命', 'idle')}</span>
-        <div className="ml-auto flex items-center gap-0.5">
+        <span className="text-[11px] text-ink-3">{busy ? t('在想', 'thinking') : t('待命', 'idle')}</span>
+        <div className="ml-auto flex items-center gap-0.5 [[role=dialog]_&]:mr-8">
           <IconButton
             label={ttsOn ? t('关掉朗读', 'stop reading answers') : t('朗读回答', 'read answers aloud')}
             onClick={onTts}
@@ -237,26 +257,25 @@ export function Talk({
 
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
         {entries.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <DuckMark size={44} className="text-bill/70" />
-            <p className="text-[12px] text-ink-2">
-              {t('说一句话，或者按住麦克风。', 'Say something, or hold the microphone.')}
+          <div className="flex min-h-full flex-col items-center justify-center gap-2 px-6 text-center">
+            <div className="text-pond">
+              <Waveform />
+            </div>
+            <h3 className="mt-2 text-[19px] font-medium tracking-tight">
+              {t('与 MicroDuck 对话', 'Talk to MicroDuck')}
+            </h3>
+            <p className="text-[13px] text-ink-3">
+              {t('用文字或语音下达指令', 'Send instructions by text or voice')}
             </p>
-            <p className="max-w-[17rem] text-[10.5px] leading-relaxed text-ink-3">
-              {t(
-                '它自己伸哪只手、为什么被拦住，都由它说。这一页只记事实。',
-                'Which hand it reached with, and why it was stopped, comes from the duck. This page only records what happened.',
-              )}
-            </p>
-            <div className="flex flex-wrap justify-center gap-1.5">
+            <div className="mt-4 grid w-full max-w-64 gap-2">
               {EXAMPLES.map(([example, english]) => (
                 <button
                   key={example}
                   type="button"
                   onClick={() => onSend(t(example, english))}
-                  className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 transition-colors hover:border-pond/40 hover:text-ink"
+                  className="flex h-11 items-center justify-between rounded-lg border border-line px-4 text-[13px] hover:bg-raise text-ink-2 transition-colors hover:border-pond/40 hover:text-ink"
                 >
-                  {t(example, english)}
+                  {t(example, english)} <ArrowUpRight size={15} className="text-ink-3" />
                 </button>
               ))}
             </div>
@@ -284,7 +303,7 @@ export function Talk({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-line px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+      <div className="shrink-0 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
         {ears && (
           <div className="mb-1.5 flex items-center gap-2 px-0.5">
             <button
@@ -312,14 +331,14 @@ export function Talk({
                 )}
               />
             </button>
-            <span className="truncate font-mono text-[9.5px] text-ink-3">{ears.line}</span>
+            <span className="truncate text-xs text-ink-3">{ears.line}</span>
             {ears.live && <span className="ml-auto size-1.5 shrink-0 animate-pulse rounded-full bg-reed" />}
           </div>
         )}
 
         <div
           className={cn(
-            'rounded-xl border bg-well/60 transition-colors duration-150',
+            'rounded-xl border bg-raise/50 transition-colors duration-150',
             recorder.phase === 'recording' ? 'border-rust/50' : 'border-line focus-within:border-pond/45',
           )}
         >
@@ -327,7 +346,9 @@ export function Talk({
             ref={box}
             rows={1}
             value={draft}
-            placeholder={busy ? t('等它说完…', 'wait for the duck to finish…') : t('让它做点什么', 'ask it to do something')}
+            placeholder={
+              busy ? t('等它说完…', 'wait for the duck to finish…') : t('输入指令…', 'ask it to do something')
+            }
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -337,29 +358,28 @@ export function Talk({
               if (event.key === 'Escape') {
                 event.preventDefault();
                 dictation.stop();
-                if (busy) onStop();
+                if (busy) {
+                  event.stopPropagation();
+                  onStop();
+                }
               }
             }}
-            className="max-h-[148px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[12.5px] leading-[1.55] text-ink outline-none placeholder:text-ink-3/70"
+            className="max-h-[148px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-sm leading-[1.55] text-ink outline-none placeholder:text-ink-3"
             aria-label={t('对鸭子说', 'Say something to the duck')}
           />
           <div className="flex items-center gap-1 px-1.5 pb-1.5">
-            <span className="min-w-0 flex-1 truncate pl-1.5 font-mono text-[9px] text-ink-3">
-              {hint}
-            </span>
+            <span className="min-w-0 flex-1 truncate pl-1.5 text-[11px] text-ink-3">{hint}</span>
             {status && !status.llm ? (
-              <span className="hidden shrink-0 font-mono text-[9px] text-rust sm:inline">
-                {t('没有模型', 'no model')}
-              </span>
+              <span className="hidden shrink-0 text-[11px] text-rust sm:inline">{t('没有模型', 'no model')}</span>
             ) : null}
             {busy ? (
               <Button
-              size="icon"
-              variant="danger"
-              onClick={onStop}
-              title={t('打断（Esc）', 'interrupt (Esc)')}
-              aria-label={t('打断', 'interrupt')}
-            >
+                size="icon"
+                variant="danger"
+                onClick={onStop}
+                title={t('打断（Esc）', 'interrupt (Esc)')}
+                aria-label={t('打断', 'interrupt')}
+              >
                 <Square size={12} className="fill-current" />
               </Button>
             ) : null}
@@ -379,40 +399,40 @@ export function Talk({
               </Button>
             ) : null}
             {hold && (
-            <button
-              type="button"
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                if (hold) beginHold();
-              }}
-              onPointerUp={() => hold && endHold()}
-              onPointerCancel={() => hold && endHold()}
-              onKeyDown={(event) => {
-                if (!hold) return;
-                if (event.key === ' ' || event.key === 'Enter') {
-                  event.preventDefault();
-                  beginHold();
-                }
-              }}
-              onKeyUp={(event) => {
-                if (!hold) return;
-                if (event.key === ' ' || event.key === 'Enter') {
-                  event.preventDefault();
-                  endHold();
-                }
-              }}
-              onContextMenu={(event) => event.preventDefault()}
-              title={t('按住说话，松手发送', 'hold to talk, release to send')}
-              aria-label={t('按住说话', 'hold to talk')}
-              className={cn(
-                'grid size-7 select-none place-items-center rounded-lg border transition-colors duration-150',
-                recorder.phase === 'recording'
-                  ? 'border-rust/50 bg-rust/20 text-rust'
-                  : 'border-line bg-raise text-ink-2 hover:text-ink',
-              )}
-            >
-              <MicGlyph live={recorder.phase === 'recording'} />
-            </button>
+              <button
+                type="button"
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  if (hold) beginHold();
+                }}
+                onPointerUp={() => hold && endHold()}
+                onPointerCancel={() => hold && endHold()}
+                onKeyDown={(event) => {
+                  if (!hold) return;
+                  if (event.key === ' ' || event.key === 'Enter') {
+                    event.preventDefault();
+                    beginHold();
+                  }
+                }}
+                onKeyUp={(event) => {
+                  if (!hold) return;
+                  if (event.key === ' ' || event.key === 'Enter') {
+                    event.preventDefault();
+                    endHold();
+                  }
+                }}
+                onContextMenu={(event) => event.preventDefault()}
+                title={t('按住说话，松手发送', 'hold to talk, release to send')}
+                aria-label={t('按住说话', 'hold to talk')}
+                className={cn(
+                  'grid size-7 select-none place-items-center rounded-lg border transition-colors duration-150',
+                  recorder.phase === 'recording'
+                    ? 'border-rust/50 bg-rust/20 text-rust'
+                    : 'border-line bg-raise text-ink-2 hover:text-ink',
+                )}
+              >
+                <MicGlyph live={recorder.phase === 'recording'} />
+              </button>
             )}
             <Button
               size="icon"
@@ -421,12 +441,12 @@ export function Talk({
               disabled={!draft.trim() || busy}
               aria-label={t('发送', 'send')}
             >
-              <Send size={13} />
+              <Send size={16} />
             </Button>
           </div>
         </div>
 
-        <div className="mt-1.5 hidden items-center gap-1 px-1 font-mono text-[8.5px] text-ink-3/60 sm:flex">
+        <div className="mt-1.5 hidden items-center gap-1 px-1 text-[11px] text-ink-3 sm:flex">
           <Kbd>↵</Kbd> {t('发送', 'send')}
           <span className="opacity-40">·</span>
           <Kbd>⇧↵</Kbd> {t('换行', 'new line')}
@@ -443,7 +463,14 @@ export function Talk({
 
 function MicGlyph({ live }: { live: boolean }) {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className={live ? 'text-current' : ''}>
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className={live ? 'text-current' : ''}
+    >
       <rect x="6" y="1.5" width="4" height="8.5" rx="2" stroke="currentColor" strokeWidth="1.2" />
       <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
       <path d="M8 12v2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />

@@ -54,7 +54,7 @@ function typing(event: KeyboardEvent): boolean {
  * sends a zero twist rather than the `stop` tool — letting go of `W` should end a nudge, not
  * cancel a walk the model started.
  */
-export function useTeleop(enabled = true) {
+export function useTeleop(enabled: boolean, keyboard: boolean) {
   const tokens = useRef(new Map<Dir, Set<string>>());
   const [held, setHeld] = useState<Dir[]>([]);
   const heldNow = useRef<Dir[]>([]);
@@ -78,7 +78,7 @@ export function useTeleop(enabled = true) {
 
   const release = useCallback(
     (token: string) => {
-      for (const holders of tokens.current.values()) holders.delete(token);
+      if (![...tokens.current.values()].some((holders) => holders.delete(token))) return;
       sync();
       if (heldNow.current.length === 0) void teleop(ZERO).catch(() => undefined);
     },
@@ -86,7 +86,8 @@ export function useTeleop(enabled = true) {
   );
 
   const releaseAll = useCallback(() => {
-    for (const holders of tokens.current.values()) holders.clear();
+    if (!heldNow.current.length) return;
+    tokens.current.clear();
     sync();
     void teleop(ZERO).catch(() => undefined);
   }, [sync]);
@@ -113,14 +114,23 @@ export function useTeleop(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const down = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || typing(event)) return;
+      if (
+        !keyboard ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        typing(event)
+      )
+        return;
       const dir = KEY[event.key.toLowerCase()];
       if (!dir) return;
       event.preventDefault();
       press(dir, `key:${event.key.toLowerCase()}`);
     };
     const up = (event: KeyboardEvent) => {
-      if (!KEY[event.key.toLowerCase()]) return;
+      if (!keyboard || !KEY[event.key.toLowerCase()]) return;
       release(`key:${event.key.toLowerCase()}`);
     };
     const blur = () => releaseAll();
@@ -129,11 +139,12 @@ export function useTeleop(enabled = true) {
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
+      if (heldNow.current.length) releaseAll();
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [enabled, press, release, releaseAll]);
+  }, [enabled, keyboard, press, release, releaseAll]);
 
   return { held, press, release, releaseAll };
 }

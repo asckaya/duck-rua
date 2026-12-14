@@ -29,6 +29,11 @@ returns `StepResult(observation, result, reward, done, truncated, info)`. `obser
 `cancel` and `stop` are free; the budget charges motions. `finished()` returns the episode with the
 final observation and reason (`success`, `max_steps`, `timeout`, `answered`).
 
+The native client awaits each tool through PyO3 and decodes job IDs and images from the structured
+result. A motion with automatic waiting counts as one step. Its duration includes the wait and
+its shaping reward uses the final outcome. If a pool reset fails, the pool closes every slot
+before raising the task group error.
+
 ## The in-process fake
 
 `rua_env.native` is a PyO3 module built by maturin: `uv sync` compiles it (a Rust toolchain is
@@ -54,7 +59,7 @@ real surface.
 | `sound` | say, volume |
 | `speech` | speak |
 | `light` | face |
-| `config` | mode, autonomy |
+| `config` | mode, autonomy, skills, policy_list, policy_load, skill_add, skill_remove |
 
 `tools="all,-camera"` is a duck without a camera; `tools="always,locomotion"` is a navigation-only
 surface. Individual names work too (`tools="all,-play"`). Unknown names fail at startup.

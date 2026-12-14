@@ -87,6 +87,7 @@ export function Split({
     else if (event.key === 'Enter' || event.key === ' ') next = initial;
     if (next === null) return;
     event.preventDefault();
+    event.stopPropagation();
     onChange(clamp(next));
   };
 
@@ -94,6 +95,7 @@ export function Split({
 
   return (
     <div
+      style={unit === 'ratio' ? { left: `${value * 100}%` } : undefined}
       role="separator"
       tabIndex={0}
       aria-label={label}

@@ -4,13 +4,14 @@ import type { Observation } from './api';
 import { useT } from './i18n';
 import { Split } from './Split';
 import { Num, cn } from './ui';
-import type { Camera } from './useCamera';
+import { useCamera, type Camera } from './useCamera';
+import { CameraOff, ChevronRight } from 'lucide-react';
+import { SignalBackdrop } from './icons';
 
 type Size = { w: number; h: number };
 
 type Props = {
-  head: Camera;
-  sim: Camera;
+  openSettings: () => void;
   /** The daemon says there is no simulator attached; do not show a second eye at all. */
   simEnabled: boolean;
   observation: Observation | null;
@@ -21,21 +22,7 @@ type Props = {
   fit: boolean;
   onManualShare: () => void;
   onExpand: (src: string, alt: string) => void;
-  /** On a phone the plate is one screenful, not the whole viewport. */
-  dense?: boolean;
 };
-
-/** A crosshair drawn from four hairlines: the only mark on the picture itself. */
-function Crosshair() {
-  return (
-    <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
-      <span className="absolute left-1/2 top-1/2 h-px w-3 -translate-x-[calc(100%+3px)] -translate-y-1/2 bg-ink/35" />
-      <span className="absolute left-1/2 top-1/2 h-px w-3 -translate-y-1/2 translate-x-[3px] bg-ink/35" />
-      <span className="absolute left-1/2 top-1/2 h-3 w-px -translate-x-1/2 -translate-y-[calc(100%+3px)] bg-ink/35" />
-      <span className="absolute left-1/2 top-1/2 h-3 w-px -translate-x-1/2 translate-y-[3px] bg-ink/35" />
-    </span>
-  );
-}
 
 function Pane({
   title,
@@ -54,25 +41,21 @@ function Pane({
 }) {
   const t = useT();
   const [size, setSize] = useState<Size | null>(null);
-  // The stream address is used as-is; the still is kept as the first paint so the well is never
-  // empty while the multipart body starts arriving.
   const src = camera.stream ?? camera.url;
 
   return (
-    <div className={cn('relative min-w-0 overflow-hidden bg-black', className)}>
+    <div className={cn('relative min-w-0 overflow-hidden', className)}>
       {src ? (
         <button
           type="button"
           className="group absolute inset-0 z-10 cursor-zoom-in"
           aria-label={t('放大{title}画面', 'Enlarge the {title} view', { title })}
-          onClick={() =>
-            onExpand(camera.url ?? src, t('{title}画面', '{title} view', { title }))
-          }
+          onClick={() => onExpand(src, t('{title}画面', '{title} view', { title }))}
         >
           <img
             src={src}
             alt={t('{title}画面', '{title} view', { title })}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-contain"
             onError={camera.stream ? camera.dropStream : undefined}
             onLoad={(event) => {
               const next = {
@@ -86,14 +69,16 @@ function Pane({
           <span className="absolute inset-0 bg-transparent transition-colors duration-150 group-hover:bg-ink/[0.04]" />
         </button>
       ) : (
-        <div className="absolute inset-0 grid place-items-center px-6 text-center">{empty}</div>
+        <div className="camera-placeholder absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+          {empty}
+        </div>
       )}
 
       <span
         className={cn(
           'pointer-events-none absolute left-2 top-2 z-20 rounded-[3px] px-1.5 py-[1px]',
-          'bg-void/55 font-mono text-[9.5px] tracking-[0.06em] text-ink-2 backdrop-blur-sm',
-          !src && 'opacity-50',
+          'bg-black/40 font-mono text-[11px] text-white backdrop-blur-sm',
+          !src && 'hidden',
         )}
       >
         {title}
@@ -107,10 +92,11 @@ function Strip({ observation, stateText }: { observation: Observation | null; st
   const t = useT();
   if (!observation) {
     return (
-      <div className="flex flex-wrap items-baseline gap-x-2 rounded-lg border border-line-soft bg-panel px-2.5 py-1.5 font-mono text-[11px]">
-        <span className="text-ink-2">{t('没有观测', 'no observation')}</span>
-        <span className="text-ink-3">
-          {stateText ?? t('agentd 还没读回这只鸭子的状态', 'agentd has not read this duck back yet')}
+      <div className="flex items-center justify-center gap-2 px-3 py-3 text-xs">
+        <span className="size-1.5 rounded-full bg-ink-3" />
+        <span className="shrink-0 text-ink-2">{t('暂无观测', 'No data')}</span>
+        <span className="truncate text-ink-3" title={stateText ?? undefined}>
+          {stateText ?? t('等待机器人连接', 'Waiting for the robot')}
         </span>
       </div>
     );
@@ -122,15 +108,13 @@ function Strip({ observation, stateText }: { observation: Observation | null; st
     ['y', observation.pose.y.toFixed(3)],
     ['ψ', observation.pose.yaw.toFixed(2)],
     ['z', observation.trunk_height_m.toFixed(3)],
-    ['v', observation.volts.toFixed(2)],
-    ['%', Math.round(observation.percent).toString()],
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line-soft bg-panel px-2.5 py-1.5 font-mono text-[11px]">
+    <div className="flex flex-wrap justify-evenly items-center gap-x-2 gap-y-1 px-3 py-2 font-mono text-xs">
       {pairs.map(([key, value]) => (
         <span key={key} className="inline-flex items-baseline gap-1">
-          <span className="text-[9.5px] text-ink-3">{key}</span>
+          <span className="text-xs text-ink-3">{key}</span>
           <Num className="text-ink">{value}</Num>
         </span>
       ))}
@@ -143,26 +127,13 @@ function Strip({ observation, stateText }: { observation: Observation | null; st
           </span>
           <span className="hidden text-[10px] text-ink-3 sm:inline">{observation.gate.hint ?? ''}</span>
         </span>
-      ) : (
-        <span className="ml-auto text-[10px] text-ink-3">
-          {t('横线 = 视平线 · 长度单位 m', 'line = eye level · metres')}
-        </span>
-      )}
+      ) : null}
     </div>
   );
 }
 
-/**
- * The heart: the duck's own eyes and a view of the duck, on one plate.
- *
- * They are welded into a single instrument rather than two cards — a shared level line across
- * both pictures, the seam itself as the axis, and one readout under them. That is the one place
- * where "inside the duck" and "outside the duck" are on screen at the same time, and it should
- * be readable as one thing, not two.
- */
 export function Eyes({
-  head,
-  sim,
+  openSettings,
   simEnabled,
   observation,
   stateText,
@@ -171,11 +142,13 @@ export function Eyes({
   fit,
   onManualShare,
   onExpand,
-  dense = false,
 }: Props) {
   const t = useT();
   const plate = useRef<HTMLDivElement>(null);
-  const both = simEnabled && sim.present;
+  const head = useCamera('/api/frame', 320);
+  const sim = useCamera('/api/view', 420, simEnabled);
+  const both = simEnabled && !!(sim.url || sim.stream);
+
   const [headSize, setHeadSize] = useState<Size | null>(null);
   const [simSize, setSimSize] = useState<Size | null>(null);
 
@@ -194,24 +167,11 @@ export function Eyes({
     onHeadShare(fitted);
   }, [fit, fitted, headShare, onHeadShare]);
 
-  // The plate takes the shape of its contents instead of the space left over: side by side at a
-  // common height the two pictures want `headAspect + simAspect`. The duck's head camera is
-  // mounted a quarter turn off, so `mediad` hands back an upright *portrait* picture (320×569);
-  // a plate left at its default landscape shape would crop it, which reads as a broken camera
-  // rather than as this robot's point of view.
-  const shape = both ? (headAspect && simAspect ? headAspect + simAspect : 1.6) : (headAspect ?? 0.62);
-  const limit = dense ? '34vh' : '36vh';
-
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div
         ref={plate}
-        className="brackets well relative mx-auto w-full overflow-hidden rounded-panel border border-line"
-        style={{
-          aspectRatio: String(shape),
-          maxWidth: `calc(${limit} * ${shape})`,
-          maxHeight: limit,
-        }}
+        className="viewfinder relative mx-3 min-h-0 flex-1 overflow-hidden rounded-[10px] text-white"
       >
         <div
           className="grid h-full"
@@ -224,19 +184,21 @@ export function Eyes({
             onSize={setHeadSize}
             empty={
               <>
-                <b className="mb-1 block text-[12px] text-ink-2">
-                  {t('没有头相机画面', 'No head camera image')}
-                </b>
-                <span className="block text-[10.5px] leading-relaxed text-ink-3">
-                  {head.note ??
-                    t('mediad 没在跑，或这台鸭子没装相机', 'mediad is not running, or this duck has no camera')}
-                </span>
-                <span className="block text-[10.5px] leading-relaxed text-ink-3">
-                  {t(
-                    '设置里的「画面来源」可以指向别的相机',
-                    'The “picture source” in settings can point at another camera',
-                  )}
-                </span>
+                <SignalBackdrop />
+                <div className="camera-message flex flex-col items-center">
+                  <CameraOff size={30} strokeWidth={1.3} className="mb-4 text-ink-3" />
+                  <b className="text-[16px] font-medium tracking-tight">
+                    {t('等待相机信号', 'Waiting for camera')}
+                  </b>
+                  <button
+                    type="button"
+                    title={head.note ?? undefined}
+                    className="mt-2 inline-flex items-center gap-1 text-[13px] text-pond hover:underline"
+                    onClick={openSettings}
+                  >
+                    {t('检查画面来源', 'Check camera settings')} <ChevronRight size={14} />
+                  </button>
+                </div>
               </>
             }
           />
@@ -247,9 +209,7 @@ export function Eyes({
               onExpand={onExpand}
               onSize={setSimSize}
               className="border-l border-line"
-              empty={
-                <span className="font-mono text-[10.5px] text-ink-3">{t('连线中…', 'connecting…')}</span>
-              }
+              empty={<span className="font-mono text-[10.5px] text-ink-3">{t('连线中…', 'connecting…')}</span>}
             />
           )}
         </div>
@@ -258,11 +218,11 @@ export function Eyes({
           <Split
             axis="x"
             unit="ratio"
-            className="absolute inset-y-0 z-30"
+            className="absolute inset-y-0 z-30 -translate-x-1/2"
             value={headShare}
             min={0.18}
             max={0.82}
-            initial={headShare}
+            initial={fitted ?? 0.5}
             extentRef={plate}
             label={t('头相机与仿真画面的分隔', 'Divider between the head camera and the sim view')}
             onChange={(share) => {
@@ -271,9 +231,6 @@ export function Eyes({
             }}
           />
         )}
-
-        <Crosshair />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 z-[4] h-px bg-ink/10" />
       </div>
 
       <Strip observation={observation} stateText={stateText} />

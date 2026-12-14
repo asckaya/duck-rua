@@ -59,7 +59,8 @@ export function BodyFacts({ obs, className }: { obs: Observation | null; classNa
   rows.push({
     name: t('控制环', 'control loop'),
     value: `${obs.loop_health.achieved_hz === null ? '?' : obs.loop_health.achieved_hz.toFixed(1)} / ${obs.loop_health.target_hz.toFixed(0)} Hz`,
-    note: t('{n} 次超时', '{n} late', { n: obs.loop_health.missed }) +
+    note:
+      t('{n} 次超时', '{n} late', { n: obs.loop_health.missed }) +
       (obs.loop_health.last_tick_age_ms === null ? '' : ` · ${obs.loop_health.last_tick_age_ms} ms`),
   });
 
@@ -69,8 +70,7 @@ export function BodyFacts({ obs, className }: { obs: Observation | null; classNa
       name: t('头部', 'head'),
       value: obs.head
         .map(
-          (angle, index) =>
-            `${named ? obs.head_joints[index] : index} ${angle >= 0 ? '+' : ''}${angle.toFixed(2)}`,
+          (angle, index) => `${named ? obs.head_joints[index] : index}\u00a0${angle >= 0 ? '+' : ''}${angle.toFixed(2)}`,
         )
         .join('  '),
       note: 'rad',
@@ -90,7 +90,11 @@ export function BodyFacts({ obs, className }: { obs: Observation | null; classNa
   }
 
   if (obs.impacts.length > 0) {
-    rows.push({ name: t('撞击', 'impacts'), value: obs.impacts.join('  '), note: t('保护标志', 'protection flags') });
+    rows.push({
+      name: t('撞击', 'impacts'),
+      value: obs.impacts.join('  '),
+      note: t('保护标志', 'protection flags'),
+    });
   }
 
   // Always a row: "nothing within 1.2 m" is an answer, and a row that comes and goes makes the
@@ -142,14 +146,12 @@ export function BodyFacts({ obs, className }: { obs: Observation | null; classNa
       {rows.map((row) => (
         <div
           key={row.name}
-          className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 border-b border-line-soft/70 py-[5px] last:border-b-0"
+          className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 border-b border-line-soft py-3 last:border-b-0"
         >
-          <span className="text-[11px] text-ink-3">{row.name}</span>
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate font-mono text-[11.5px] tabular-nums text-ink-2">{row.value}</span>
-            {row.note ? (
-              <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-3">{row.note}</span>
-            ) : null}
+          <span className="text-xs text-ink-3">{row.name}</span>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="[overflow-wrap:anywhere] font-mono text-xs tabular-nums text-ink-2">{row.value}</span>
+            {row.note ? <span className="ml-auto font-mono text-[11px] text-ink-3">{row.note}</span> : null}
           </span>
         </div>
       ))}

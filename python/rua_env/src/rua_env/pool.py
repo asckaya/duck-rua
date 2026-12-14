@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .env import DuckEnv, Pose
 from .models import Episode, StepResult, Task, ToolResult
 
 
-async def _fan(envs: list[DuckEnv], call: Any) -> list[Any]:
+async def _fan[T](envs: list[DuckEnv], call: Callable[[DuckEnv], Awaitable[T]]) -> list[T]:
     return await asyncio.gather(*(call(env) for env in envs))
 
 
@@ -44,7 +45,13 @@ class EnvPool:
         ]
 
     async def reset(self) -> list[dict[str, Any]]:
-        return await _fan(self._envs, DuckEnv.reset)
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(env.reset()) for env in self._envs]
+            return [task.result() for task in tasks]
+        except BaseException:
+            await self.close()
+            raise
 
     async def step(
         self,

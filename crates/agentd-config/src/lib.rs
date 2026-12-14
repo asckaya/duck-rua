@@ -236,6 +236,7 @@ impl Config {
             "llm": {
                 "base": self.llm.base,
                 "model": self.llm.model,
+                "reasoning": self.llm.reasoning,
                 "key_set": self.llm.key.as_deref().is_some_and(|key| !key.is_empty()),
             },
             "camera": {

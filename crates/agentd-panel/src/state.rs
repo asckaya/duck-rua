@@ -1,26 +1,22 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
-
-use axum::body::{Body, Bytes};
-use axum::response::{IntoResponse, Response};
-use tokio::sync::{RwLock, mpsc, watch};
-use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio::sync::{Mutex, RwLock};
 
 use agentd_config::{CameraConfig, Config};
-use agentd_mcp::think::Brain;
+use agentd_mcp::think::{Brain, Llm};
 use agentd_mcp::tools::Tools;
-use agentd_mcp::vision::{Eyeball, Image};
+use agentd_mcp::vision::Eyeball;
 
 use crate::audio::Audio;
+use crate::frames::Feed;
 
 #[derive(Debug)]
 pub(crate) struct Shared {
     pub(crate) config: Config,
     pub(crate) path: PathBuf,
-    pub(crate) camera: Option<Arc<dyn Eyeball>>,
-    pub(crate) view: Option<Arc<dyn Eyeball>>,
-    pub(crate) brain: Option<Arc<tokio::sync::Mutex<Brain>>>,
+    pub(crate) camera: Option<Feed>,
+    pub(crate) view: Option<Feed>,
+    pub(crate) brain: Option<Arc<Mutex<Brain>>>,
     pub(crate) note: String,
 }
 
@@ -28,47 +24,51 @@ pub(crate) struct Shared {
 pub(crate) struct Panel {
     pub(crate) tools: Arc<Tools>,
     pub(crate) shared: Arc<RwLock<Shared>>,
-    pub(crate) watching: Arc<std::sync::Mutex<Vec<Watching>>>,
     pub(crate) audio: Arc<Audio>,
 }
 
-pub(crate) struct Watching {
-    eyes: Arc<dyn Eyeball>,
-    latest: watch::Sender<Option<Arc<Image>>>,
-    task: tokio::task::JoinHandle<()>,
+impl Panel {
+    pub(crate) fn new(tools: Arc<Tools>, config: Config, path: PathBuf) -> Self {
+        let camera = camera_from(&config.camera).map(Feed::head);
+        let view = view_from(&config.view).map(Feed::sim);
+        let (brain, note) = model(&config, &tools);
+        tools.set_voice(agentd_mcp::speech::from_config(&config));
+        let shared = Shared { config, path, camera, view, brain, note };
+        Self { tools, shared: Arc::new(RwLock::new(shared)), audio: Arc::new(Audio::new()) }
+    }
 }
 
-impl Panel {
-    pub(crate) fn pictures(&self, eyes: Arc<dyn Eyeball>, gap: Duration) -> watch::Receiver<Option<Arc<Image>>> {
-        let mut watching = self.watching.lock().unwrap();
-        watching.retain(|w| !w.task.is_finished());
-        if let Some(found) = watching.iter().find(|w| Arc::ptr_eq(&w.eyes, &eyes)) {
-            return found.latest.subscribe();
+fn model(config: &Config, tools: &Arc<Tools>) -> (Option<Arc<Mutex<Brain>>>, String) {
+    match Llm::from_config(config, None, None) {
+        Ok(Some(llm)) => {
+            let note = llm.describe();
+            (Some(Arc::new(Mutex::new(Brain::new(llm, Arc::clone(tools))))), note)
         }
+        Ok(None) => (None, "no model configured".to_owned()),
+        Err(error) => (None, error),
+    }
+}
 
-        let (tx, rx) = watch::channel(None);
-        let sender = tx.clone();
-        let watched = Arc::clone(&eyes);
-        let task = tokio::spawn(async move {
-            loop {
-                if tx.receiver_count() == 0 {
-                    if Arc::strong_count(&watched) <= 1 {
-                        break;
-                    }
-                    tokio::time::sleep(gap).await;
-                    continue;
-                }
-                if let Ok(image) = watched.capture_small().await
-                    && tx.send(Some(Arc::new(image))).is_err()
-                {
-                    break;
-                }
-                tokio::time::sleep(gap).await;
-            }
-        });
-
-        watching.push(Watching { eyes, latest: sender, task });
-        rx
+impl Shared {
+    /// Preserve the transcript and live streams when an unrelated setting changes.
+    pub(crate) fn apply_config(&mut self, config: Config, tools: &Arc<Tools>) -> bool {
+        let changed_model = config.llm != self.config.llm;
+        if changed_model {
+            (self.brain, self.note) = model(&config, tools);
+        }
+        if config.camera != self.config.camera {
+            let camera = camera_from(&config.camera);
+            tools.set_eyes(camera.clone());
+            self.camera = camera.map(Feed::head);
+        }
+        if config.view != self.config.view {
+            self.view = view_from(&config.view).map(Feed::sim);
+        }
+        if config.tts != self.config.tts || config.asr != self.config.asr {
+            tools.set_voice(agentd_mcp::speech::from_config(&config));
+        }
+        self.config = config;
+        changed_model
     }
 }
 
@@ -83,68 +83,6 @@ pub fn view_from(config: &agentd_config::ViewConfig) -> Option<Arc<dyn Eyeball>>
     }
     let width = config.width.clamp(64, 1280);
     Some(Arc::new(agentd_mcp::vision::SimView::new(host.to_owned(), width)))
-}
-
-pub(crate) const FRAME_GAP: Duration = Duration::from_millis(110);
-pub(crate) const VIEW_GAP: Duration = Duration::from_millis(100);
-/// Longer than `gap * 3`: a 720p PNG takes ~0.43 s off the robot's `mediad`, and 330 ms of
-/// patience answered 503 on every still frame.
-const PICTURE_PATIENCE: Duration = Duration::from_secs(3);
-const BOUNDARY: &str = "agentd.frame";
-
-impl Panel {
-    pub(crate) async fn picture(&self, eyes: Arc<dyn Eyeball>, gap: Duration) -> Result<Arc<Image>, String> {
-        let mut pictures = self.pictures(eyes, gap);
-        if let Some(image) = pictures.borrow().clone() {
-            return Ok(image);
-        }
-        match tokio::time::timeout(PICTURE_PATIENCE.max(gap * 3), pictures.changed()).await {
-            Ok(Ok(())) => pictures.borrow().clone().ok_or_else(|| "the camera produced no picture".to_owned()),
-            Ok(Err(_)) => Err("the camera stopped".to_owned()),
-            Err(_) => Err("the camera did not answer".to_owned()),
-        }
-    }
-}
-
-pub(crate) fn stream_of_pictures(mut pictures: watch::Receiver<Option<Arc<Image>>>, gap: Duration) -> Response {
-    let (tx, rx) = mpsc::unbounded_channel::<Result<Bytes, std::io::Error>>();
-    tokio::spawn(async move {
-        let mut last: Option<Bytes> = None;
-        loop {
-            if let Some(image) = pictures.borrow_and_update().clone() {
-                let part = mjpeg_part(&image);
-                if tx.send(Ok(part.clone())).is_err() {
-                    break;
-                }
-                last = Some(part);
-            } else if let Some(part) = last.clone()
-                && tx.send(Ok(part)).is_err()
-            {
-                break;
-            }
-            if tokio::time::timeout(gap * 2, pictures.changed()).await.is_err()
-                && let Some(part) = last.clone()
-                && tx.send(Ok(part)).is_err()
-            {
-                break;
-            }
-        }
-    });
-
-    (
-        [(axum::http::header::CONTENT_TYPE, format!("multipart/x-mixed-replace; boundary={BOUNDARY}"))],
-        Body::from_stream(UnboundedReceiverStream::new(rx)),
-    )
-        .into_response()
-}
-
-fn mjpeg_part(image: &Image) -> Bytes {
-    let head = format!("--{BOUNDARY}\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n", image.mime, image.bytes.len());
-    let mut frame = Vec::with_capacity(head.len() + image.bytes.len() + 2);
-    frame.extend_from_slice(head.as_bytes());
-    frame.extend_from_slice(&image.bytes);
-    frame.extend_from_slice(b"\r\n");
-    Bytes::from(frame)
 }
 
 #[cfg(test)]

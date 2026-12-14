@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ButtonHTMLAttributes, ChangeEvent, InputHTMLAttributes, ReactNode, Ref } from 'react';
 import { clsx } from 'clsx';
 import type { ClassValue } from 'clsx';
@@ -29,14 +29,12 @@ export function Button({ variant = 'ghost', size = 'sm', live, className, ...res
         size === 'sm' && 'h-8 px-3 text-[12px]',
         size === 'md' && 'h-10 px-4 text-[13px]',
         size === 'icon' && 'size-8 p-0',
-        variant === 'primary' && 'border-ink bg-ink font-medium text-void hover:bg-white',
-        variant === 'accent' && 'border-pond/40 bg-pond/20 text-pond hover:bg-pond/30',
+        variant === 'primary' && 'border-ink bg-ink font-medium text-void hover:bg-ink/85',
+        variant === 'accent' && 'border-transparent bg-pond text-void font-semibold hover:brightness-95',
         variant === 'danger' &&
-          'border-transparent bg-rust font-semibold tracking-[0.08em] text-white hover:brightness-110',
-        variant === 'ghost' &&
-          'border-line bg-raise text-ink-2 hover:border-ink-3 hover:text-ink',
-        variant === 'quiet' &&
-          'border-transparent bg-transparent text-ink-2 hover:bg-raise hover:text-ink',
+          'border-transparent bg-[#c93842] font-semibold tracking-[0.08em] text-white hover:brightness-110',
+        variant === 'ghost' && 'border-line bg-raise text-ink-2 hover:border-ink-3 hover:text-ink',
+        variant === 'quiet' && 'border-transparent bg-transparent text-ink-2 hover:bg-raise hover:text-ink',
         live && 'border-pond/60 bg-pond/15 text-pond',
         className,
       )}
@@ -59,7 +57,7 @@ export function IconButton({
       aria-label={label}
       aria-pressed={active}
       className={cn(
-        'grid size-7 shrink-0 place-items-center rounded-md border border-transparent text-ink-3',
+        'grid size-8 shrink-0 place-items-center rounded-md border border-transparent text-ink-3',
         'transition-colors duration-120 hover:bg-raise hover:text-ink',
         'disabled:pointer-events-none disabled:opacity-30',
         active && 'bg-pond/15 text-pond',
@@ -69,89 +67,6 @@ export function IconButton({
     >
       {children}
     </button>
-  );
-}
-
-/** A skill, a sound, a preset — things you press once and do not hold. */
-export function Chip({
-  className,
-  active,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        'rounded-md border px-2 py-[3px] font-mono text-[11px] leading-5 text-ink-2',
-        'border-line bg-raise/60 transition-colors duration-120',
-        'hover:border-ink-3 hover:text-ink disabled:opacity-40',
-        active && 'border-pond/60 bg-pond/15 text-pond',
-        className,
-      )}
-      {...rest}
-    />
-  );
-}
-
-/** A labelled instrument. The stamp is the duck's own word for it, not an icon. */
-export function Panel({
-  stamp,
-  name,
-  meta,
-  aside,
-  actions,
-  children,
-  className,
-  bodyClassName,
-}: {
-  stamp: string;
-  name: string;
-  meta?: ReactNode;
-  aside?: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  bodyClassName?: string;
-}) {
-  return (
-    <section className={cn('panel flex min-h-0 flex-col rounded-panel', className)}>
-      <header className="flex shrink-0 items-center gap-2 border-b border-line-soft px-3 py-2">
-        <span
-          aria-hidden="true"
-          className="grid size-5 place-items-center rounded-[5px] border border-line bg-raise font-ming text-[11px] leading-none text-ink-2"
-        >
-          {stamp}
-        </span>
-        <h2 className="text-[12px] font-medium tracking-[0.02em] text-ink">{name}</h2>
-        {meta ? (
-          <span className="truncate font-mono text-[10.5px] tracking-[0.04em] text-ink-3">
-            {meta}
-          </span>
-        ) : null}
-        {aside ? <span className="ml-auto">{aside}</span> : null}
-        {actions ? <div className={cn('flex items-center gap-1', !aside && 'ml-auto')}>{actions}</div> : null}
-      </header>
-      <div className={cn('min-h-0 flex-1', bodyClassName)}>{children}</div>
-    </section>
-  );
-}
-
-/** A titled group inside the settings drawer. */
-export function Group({ stamp, title, note, children }: { stamp: string; title: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="border-b border-line-soft px-4 py-4 last:border-b-0">
-      <h3 className="mb-1 flex items-center gap-2 text-[12px] font-medium tracking-[0.02em] text-ink">
-        <span
-          aria-hidden="true"
-          className="grid size-5 place-items-center rounded-[5px] border border-line bg-raise font-ming text-[11px] leading-none text-ink-2"
-        >
-          {stamp}
-        </span>
-        {title}
-      </h3>
-      {note ? <p className="mb-3 text-[11.5px] leading-relaxed text-ink-3">{note}</p> : null}
-      <div className="space-y-2.5">{children}</div>
-    </section>
   );
 }
 
@@ -167,18 +82,16 @@ type FieldProps = {
  * A labelled input, or a labelled slot for anything else. The bare-input form exists so a row of
  * fifteen settings does not have to repeat the same three className strings.
  */
-export function Field(
-  props: FieldProps & ({ children: ReactNode } | (InputProps & { children?: undefined })),
-) {
-  const { label, hint, aside, className } = props;
+export function Field(props: FieldProps & ({ children: ReactNode } | (InputProps & { children?: undefined }))) {
+  const { label, hint, aside, className, ...input } = props;
   return (
     <label className={cn('block', className)}>
-      <span className="mb-1 flex items-baseline gap-2 text-[10px] uppercase tracking-[0.12em] text-ink-3">
+      <span className="mb-1 flex items-baseline gap-2 text-xs text-ink-2">
         {label}
         {aside ? <span className="ml-auto normal-case tracking-normal">{aside}</span> : null}
       </span>
-      {'children' in props && props.children !== undefined ? props.children : <Input {...(props as InputProps)} />}
-      {hint ? <span className="mt-1 block text-[10.5px] leading-snug text-ink-3">{hint}</span> : null}
+      {'children' in props && props.children !== undefined ? props.children : <Input {...(input as InputProps)} />}
+      {hint ? <span className="mt-1 block text-xs leading-snug text-ink-3">{hint}</span> : null}
     </label>
   );
 }
@@ -195,7 +108,7 @@ export function Input({ className, inputRef, ...rest }: InputProps) {
     <input
       ref={inputRef}
       className={cn(
-        'h-8 w-full rounded-lg border border-line bg-well/70 px-2.5 font-mono text-[11.5px] text-ink',
+        'h-10 w-full rounded-lg border border-line bg-well/70 px-2.5 font-mono text-[13px] text-ink',
         'outline-none transition-colors duration-120 placeholder:text-ink-3/60',
         'hover:border-line/80 focus:border-pond/60 focus:bg-well',
         className,
@@ -212,7 +125,12 @@ export function Num({ children, className }: { children: ReactNode; className?: 
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <kbd className={cn('rounded-[4px] border border-current/25 px-1 font-mono text-[9.5px] leading-4 opacity-60', className)}>
+    <kbd
+      className={cn(
+        'rounded-[4px] border border-current/25 px-1 font-mono text-[9.5px] leading-4 opacity-60',
+        className,
+      )}
+    >
       {children}
     </kbd>
   );
@@ -247,15 +165,4 @@ export function useMedia(query: string) {
     return () => list.removeEventListener('change', update);
   }, [query]);
   return match;
-}
-
-/** Scroll the page to the top of a section on a phone, where every pane is out of sight. */
-export function useAnchored(enabled: boolean) {
-  return useCallback(
-    (id: string) => {
-      if (!enabled) return;
-      document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    },
-    [enabled],
-  );
 }

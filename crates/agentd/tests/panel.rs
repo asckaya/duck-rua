@@ -332,7 +332,7 @@ async fn settings_round_trip_without_echoing_the_key() {
         .post(
             "/api/config",
             json!({
-                "llm": {"base": "http://127.0.0.1:1/v1", "model": "e2e-model", "key": "shhh-this-is-the-key"},
+                "llm": {"base": "http://127.0.0.1:1/v1", "model": "e2e-model", "reasoning": "high", "key": "shhh-this-is-the-key"},
                 "asr": {"language": "zh"},
             }),
         )
@@ -342,6 +342,7 @@ async fn settings_round_trip_without_echoing_the_key() {
 
     let (_, after) = panel.get_json("/api/config").await;
     assert_eq!(after["config"]["llm"]["model"], json!("e2e-model"));
+    assert_eq!(after["config"]["llm"]["reasoning"], json!("high"));
     assert_eq!(after["config"]["llm"]["key_set"], json!(true));
     assert!(
         !after.to_string().contains("shhh-this-is-the-key"),

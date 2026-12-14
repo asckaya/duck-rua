@@ -1,112 +1,52 @@
 type Props = { size?: number; className?: string };
 
-/** The duck, in profile: the one warm mark on the page. */
-export function DuckMark({ size = 24, className }: Props) {
+export function Mark({ size = 32, className }: Props) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 26 26"
-      fill="none"
-      aria-hidden="true"
+      viewBox="0 0 36 36"
       className={className}
-    >
-      <path
-        d="M2.6 16.2c0-4.3 3.9-7.7 8.7-7.7 3.2 0 5.8 1.3 7.3 3.4l4-1.3-1.9 3.4c.5 1 .8 2.1.8 3.2 0 3.4-3.1 5.5-7.3 5.5H7.1c-2.7 0-4.5-2.4-4.5-6.5Z"
-        fill="currentColor"
-      />
-      <circle cx="17.1" cy="12.4" r="1.05" fill="#0b0f0c" />
-      <path
-        d="M8.4 23.4 7.7 25M12.6 23.4l.4 1.6"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-/** Adjustable, not a gear: the panel's own idea, in the button that opens its settings. */
-export function Sliders({ size = 16 }: Props) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
       aria-hidden="true"
+      fill="currentColor"
     >
-      <path d="M2.5 5.5h15M2.5 10h15M2.5 14.5h15" />
-      <circle cx="12.5" cy="5.5" r="2" fill="var(--plate)" />
-      <circle cx="7" cy="10" r="2" fill="var(--plate)" />
-      <circle cx="14" cy="14.5" r="2" fill="var(--plate)" />
+      <path d="M1 28 11 8h6L7 28zm9 0L20 8h6L16 28zm9 0L29 8l6 12-4 8-3-6-3 6z" />
     </svg>
   );
 }
 
-export function Chevron({ size = 14 }: Props) {
+export function Waveform() {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="m3.5 6 4.5 4.5L12.5 6" />
+    <svg aria-hidden="true" viewBox="0 0 112 48" width="112" height="48">
+      {Array.from({ length: 27 }, (_, i) => {
+        const x = (i - 13) / 13;
+        const h = 1 + 20 * Math.exp(-4 * x * x) * (0.2 + 0.8 * Math.cos(i * 0.72) ** 2);
+        return (
+          <path
+            key={i}
+            d={`M${4 + i * 4} ${24 - h}v${2 * h}`}
+            opacity={1 - x * x * 0.7}
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeWidth="2"
+          />
+        );
+      })}
     </svg>
   );
 }
 
-export function Cross({ size = 14 }: Props) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="m4 4 8 8M12 4l-8 8" />
-    </svg>
-  );
-}
+const contours = Array.from({ length: 28 }, (_, i) => {
+  const t = i / 27;
+  return `M-10 ${70 + t * 135} C210 ${-130 + 420 * t},390 ${350 - t * 50},620 ${94 + t * 120} S920 ${68 + 210 * t},1010 ${22 + 170 * t}`;
+});
 
-export function Mic({ size = 17 }: Props) {
+export function SignalBackdrop() {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <rect x="7.4" y="2.4" width="5.2" height="9.4" rx="2.6" />
-      <path d="M4.4 9.6a5.6 5.6 0 0 0 11.2 0M10 15.2v2.4" />
+    <svg aria-hidden="true" viewBox="0 0 1000 300" className="signal" preserveAspectRatio="none" fill="none">
+      {contours.map((d, i) => (
+        <path key={i} d={d} stroke="currentColor" strokeWidth="1.1" opacity={0.62 - i * 0.021} />
+      ))}
     </svg>
-  );
-}
-
-export function Reticle() {
-  return (
-    <span className="reticle" aria-hidden="true">
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
   );
 }

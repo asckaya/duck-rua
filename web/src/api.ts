@@ -141,7 +141,7 @@ export type SpeechConfig = {
   key_set: boolean;
 };
 
-export type AsrConfig = SpeechConfig & { language: string };
+export type AsrConfig = SpeechConfig & { language: string | null };
 
 export type TtsConfig = SpeechConfig & { voice: string; format: string };
 
@@ -237,35 +237,10 @@ export async function getSounds(): Promise<Sound[]> {
   return (body.sounds ?? []).filter((sound) => sound?.name && sound?.args !== undefined);
 }
 
-/**
- * The shape this was written against nests the three groups under `config` and reports only a
- * count of images; the contract flattens them. Reading both means the panel still fills in
- * against a daemon that has not been rebuilt yet, instead of showing an empty drawer.
- */
-type RawConfig = Partial<Config> & { config?: Partial<Config>; path?: string };
+export const getConfig = () => getJson<{ config: Config; path: string }>('/api/config');
 
-export async function getConfig(): Promise<{ config: Config; path: string }> {
-  const raw = await getJson<RawConfig>('/api/config');
-  const flat = (raw.config ?? raw) as Partial<Config>;
-  return {
-    config: {
-      llm: { base: '', model: '', key_set: false, reasoning: '', ...flat.llm },
-      camera: { url: '', width: 512, ...flat.camera },
-      view: { host: '', ...flat.view },
-      asr: { base: '', model: '', key_set: false, language: 'zh', ...flat.asr },
-      tts: { base: '', model: '', key_set: false, voice: '', format: 'wav', ...flat.tts },
-    },
-    path: raw.path ?? '',
-  };
-}
-
-export async function saveConfig(patch: ConfigPatch): Promise<{ ok: boolean; status?: Status }> {
-  const body = await postJson<{ ok?: boolean; status?: Status; config?: unknown }>(
-    '/api/config',
-    patch,
-  );
-  return { ok: body.ok ?? true, status: body.status };
-}
+export const saveConfig = (patch: ConfigPatch) =>
+  postJson<{ config: Config; path: string; reset: boolean }>('/api/config', patch);
 
 export async function testModel(probe: { base: string; model: string; key: string }) {
   const body = await postJson<{ ok: boolean; detail?: string; text?: string; error?: string }>(

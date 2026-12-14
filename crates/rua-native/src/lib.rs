@@ -1,6 +1,6 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
 
 use agentd_core::voice::Voice;
 use agentd_core::{DuckOptions, Map, Tof};
@@ -16,11 +16,11 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[pyclass]
 struct Native {
-    tools: RwLock<Option<Arc<Tools>>>,
+    tools: Option<Arc<Tools>>,
     enabled: Vec<&'static str>,
     brief: bool,
-    map: Option<Map>,
-    mapd: Option<MapControl>,
+    map: Map,
+    mapd: MapControl,
     dir: PathBuf,
 }
 
@@ -53,7 +53,7 @@ impl Native {
         let duck_options = DuckOptions { map: Some(map.clone()), ..DuckOptions::default() };
         let (duck, _control) = runtime.block_on(spawn_with(options, duck_options));
         let tools = Tools::new(duck, Voice::silent(), None, Tof::absent("native")).with_places(dir.join("places.json"));
-        Ok(Self { tools: RwLock::new(Some(Arc::new(tools))), enabled, brief, map: Some(map), mapd: Some(mapd), dir })
+        Ok(Self { tools: Some(Arc::new(tools)), enabled, brief, map, mapd, dir })
     }
 
     fn tools_json(&self) -> PyResult<String> {
@@ -76,38 +76,20 @@ impl Native {
         if !self.enabled.contains(&tool.as_str()) {
             return Err(PyValueError::new_err(format!("tool {tool} is not enabled")));
         }
-        let tools = self.tools.read().map_err(|_| PyRuntimeError::new_err("closed"))?.clone();
-        let tools = tools.ok_or_else(|| PyRuntimeError::new_err("closed"))?;
+        let tools = self.tools.clone().ok_or_else(|| PyRuntimeError::new_err("closed"))?;
         let args: Value = serde_json::from_str(&args).map_err(|error| PyValueError::new_err(error.to_string()))?;
         future_into_py(py, async move {
             let output = tools.call(&tool, args).await;
-            let shape = output.to_json();
-            Ok(serde_json::to_string(&shape).expect("a shape the tools built must serialise"))
+            Ok(output.to_json().to_string())
         })
     }
 
-    fn call_now(&self, tool: String, args: String) -> PyResult<String> {
-        if !self.enabled.contains(&tool.as_str()) {
-            return Err(PyValueError::new_err(format!("tool {tool} is not enabled")));
+    fn close(&mut self) {
+        if self.tools.take().is_none() {
+            return;
         }
-        let tools = self.tools.read().map_err(|_| PyRuntimeError::new_err("closed"))?.clone();
-        let tools = tools.ok_or_else(|| PyRuntimeError::new_err("closed"))?;
-        let args: Value = serde_json::from_str(&args).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let output = pyo3_async_runtimes::tokio::get_runtime().block_on(async move { tools.call(&tool, args).await });
-        let shape = output.to_json();
-        Ok(serde_json::to_string(&shape).expect("a shape the tools built must serialise"))
-    }
-
-    fn close(&self) {
-        if let Ok(mut tools) = self.tools.write() {
-            *tools = None;
-        }
-        if let Some(map) = &self.map {
-            map.stop();
-        }
-        if let Some(mapd) = &self.mapd {
-            mapd.stop();
-        }
+        self.map.stop();
+        self.mapd.stop();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

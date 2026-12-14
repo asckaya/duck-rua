@@ -10,6 +10,7 @@
  *    different facts; painting all three on one colour ramp would make a blind corner look like a
  *    very far wall.
  */
+import { Grid3x3 } from 'lucide-react';
 import type { Tof, TofCell } from './api';
 import { useT, type TFn } from './i18n';
 import { Num } from './ui';
@@ -49,10 +50,11 @@ export function TofView({ tof }: { tof: Tof | null }) {
       ? tof.unavailable
       : tof && !tof.connected
         ? t('连不上 tofd（{socket}）', 'cannot reach tofd ({socket})', { socket: tof.socket })
-        : t('还没有帧', 'no frames yet');
+        : t('等待深度数据', 'no frames yet');
     return (
-      <div className="well m-3 grid place-items-center gap-1 rounded-lg border border-dashed border-line px-4 py-8 text-center">
-        <p className="text-[12px] text-ink-2">{t('头部深度未接', 'head depth not attached')}</p>
+      <div className="depth-empty mx-3 mb-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-center">
+        <Grid3x3 size={32} className="mb-2 text-ink-3" strokeWidth={1.4} />
+        <p className="font-medium text-ink-2">{t('深度传感器未连接', 'head depth not attached')}</p>
         <p className="font-mono text-[10.5px] text-ink-3">{why}</p>
       </div>
     );
@@ -62,20 +64,16 @@ export function TofView({ tof }: { tof: Tof | null }) {
   const nearest = tof.nearest;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 p-3">
+    <div className="depth flex min-w-0 flex-1 flex-col gap-2 px-4 pb-3">
       <div
-        className="well relative grid aspect-square w-full gap-[3px] rounded-lg p-[3px]"
+        className="well relative mx-auto grid aspect-square gap-[3px] rounded-lg p-[3px]"
         style={{ gridTemplateColumns: `repeat(${tof.cols}, minmax(0, 1fr))` }}
         role="img"
-        aria-label={t(
-          '{rows}×{cols} 深度网格，最近 {near} 米',
-          '{rows}×{cols} depth grid, nearest {near} m',
-          {
-            rows: tof.rows,
-            cols: tof.cols,
-            near: nearest ? nearest.m.toFixed(2) : t('无', 'none'),
-          },
-        )}
+        aria-label={t('{rows}×{cols} 深度网格，最近 {near} 米', '{rows}×{cols} depth grid, nearest {near} m', {
+          rows: tof.rows,
+          cols: tof.cols,
+          near: nearest ? nearest.m.toFixed(2) : t('无', 'none'),
+        })}
       >
         {cells.map((cell, index) => {
           const look = fill(cell, t);
@@ -114,17 +112,21 @@ export function TofView({ tof }: { tof: Tof | null }) {
         <span className="font-mono text-[9.5px] text-ink-3">{FAR} m</span>
       </div>
 
-      <p className="font-mono text-[10px] leading-relaxed text-ink-3">
+      <p className="text-[11px] leading-relaxed text-ink-3">
+        {tof.sensor && (
+          <span>
+            {tof.sensor} · {tof.hz} Hz ·{' '}
+          </span>
+        )}
         {t(
-          '{rows}×{cols} 原始 zone · 行 0 在上、列 0 在传感器左侧',
+          '{rows}×{cols} 网格 · 左上为原点',
           '{rows}×{cols} raw zones · row 0 on top, column 0 on the sensor’s left',
           { rows: tof.rows, cols: tof.cols },
         )}
         {nearest ? (
           <>
             {' · '}
-            {t('最近', 'nearest')}{' '}
-            <Num className="text-ink-2">{nearest.m.toFixed(2)}</Num>
+            {t('最近', 'nearest')} <Num className="text-ink-2">{nearest.m.toFixed(2)}</Num>
             {' m '}
             {t('（行 {row} 列 {col}）', '(row {row} column {col})', {
               row: nearest.row,

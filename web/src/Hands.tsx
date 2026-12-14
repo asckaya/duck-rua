@@ -1,8 +1,23 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  RotateCcw,
+  RotateCw,
+  Music2,
+  Layers,
+  Power,
+  ChevronDown,
+  Play,
+  type LucideIcon,
+} from 'lucide-react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { Observation, Sound } from './api';
 import type { Dir } from './useTeleop';
 import { useT } from './i18n';
-import { Button, Chip, cn } from './ui';
+import { useState } from 'react';
+import { Button } from './ui';
 
 type Props = {
   observation: Observation | null;
@@ -43,13 +58,16 @@ function PadKey({
   const keyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
-    press(dir, `btn:${dir}`);
+    if (!event.repeat) press(dir, `btn:${dir}`);
   };
   const keyUp = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key === ' ' || event.key === 'Enter') release(`btn:${dir}`);
   };
 
   const active = held.includes(dir);
+  const Icon = { ccw: RotateCcw, cw: RotateCw, fwd: ArrowUp, back: ArrowDown, left: ArrowLeft, right: ArrowRight }[
+    dir
+  ];
 
   return (
     <button
@@ -65,119 +83,139 @@ function PadKey({
       onKeyUp={keyUp}
       onBlur={() => release(`btn:${dir}`)}
       onContextMenu={(event) => event.preventDefault()}
-      className={cn(
-        'group relative flex h-10 w-11 touch-none select-none flex-col items-center justify-center gap-px rounded-lg border sm:h-11 sm:w-12',
-        'transition-[background-color,border-color,transform] duration-100',
-        'border-line bg-raise text-ink-2 hover:border-ink-3 hover:text-ink active:translate-y-px',
-        active && 'border-pond/70 bg-pond/20 text-pond shadow-[0_0_0_1px] shadow-pond/30',
-      )}
+      className="drive-key touch-none select-none transition-colors"
     >
-      <span className="font-mono text-[12px] leading-none">{keyName}</span>
-      <span className="text-[9px] leading-none tracking-[0.02em] opacity-55">{caption}</span>
+      <Icon size={20} />
+      <span>{keyName}</span>
     </button>
   );
 }
 
-/** The pad is both a legend for the keyboard and a thing a thumb can drive at 380 px. */
-export function Hands({
-  observation,
-  skills,
-  sounds,
-  held,
-  press,
-  release,
-  onSkill,
-  onSound,
-  onWake,
-}: Props) {
+function ActionPicker<T>({
+  items,
+  label,
+  icon: Icon,
+  identify,
+  describe,
+  run,
+}: {
+  items: T[];
+  label: string;
+  icon: LucideIcon;
+  identify: (item: T) => string;
+  describe: (item: T) => string;
+  run: (item: T) => void;
+}) {
+  const t = useT();
+  const [choice, setChoice] = useState('');
+  const selected = items.find((item) => identify(item) === choice);
+  const action = t('执行{label}', 'Run {label}', { label: selected ? describe(selected) : label });
+  return (
+    <div className="picker flex min-w-0 gap-2">
+      <label className="relative flex min-w-0 flex-1 items-center rounded-lg border border-line bg-well text-ink-2 focus-within:border-pond">
+        <Icon size={15} className="pointer-events-none absolute left-3" />
+        <select
+          className="h-full w-full min-w-0 cursor-pointer appearance-none truncate pl-9 pr-7 text-[13px] outline-none disabled:cursor-default disabled:opacity-60"
+          aria-label={label}
+          value={selected ? choice : ''}
+          disabled={!items.length}
+          onChange={(event) => setChoice(event.target.value)}
+        >
+          <option value="" disabled>
+            {items.length ? label : t('暂无{label}', 'No {label}', { label })}
+          </option>
+          {items.map((item) => (
+            <option key={identify(item)} value={identify(item)}>
+              {describe(item)}
+            </option>
+          ))}
+        </select>
+        <ChevronDown size={14} className="pointer-events-none absolute right-2 text-ink-3" />
+      </label>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="aspect-square h-full w-auto shrink-0"
+        title={action}
+        aria-label={action}
+        disabled={!selected}
+        onClick={() => selected && run(selected)}
+      >
+        <Play size={14} />
+      </Button>
+    </div>
+  );
+}
+
+export function Hands({ observation, skills, sounds, held, press, release, onSkill, onSound, onWake }: Props) {
   const t = useT();
   const driving = observation?.driving;
   const limited = driving?.limited_by ?? [];
 
   return (
-    <div className="flex flex-col gap-3 p-3">
-      <div className="flex items-stretch gap-3">
-        <div
-          className="grid shrink-0 grid-cols-3 content-start gap-1.5 self-center"
-          role="group"
-          aria-label={t('驾驶', 'Driving')}
-        >
+    <div className="controls flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 items-center gap-4 px-4 pb-3">
+        <div className="pad grid shrink-0 grid-cols-3 gap-2" role="group" aria-label={t('驾驶', 'Driving')}>
           <PadKey dir="ccw" keyName="Q" caption={t('左转', 'left')} held={held} press={press} release={release} />
           <PadKey dir="fwd" keyName="W" caption={t('前进', 'ahead')} held={held} press={press} release={release} />
           <PadKey dir="cw" keyName="E" caption={t('右转', 'right')} held={held} press={press} release={release} />
-          <PadKey dir="left" keyName="A" caption={t('左移', 'strafe L')} held={held} press={press} release={release} />
+          <PadKey
+            dir="left"
+            keyName="A"
+            caption={t('左移', 'strafe L')}
+            held={held}
+            press={press}
+            release={release}
+          />
           <PadKey dir="back" keyName="S" caption={t('后退', 'back')} held={held} press={press} release={release} />
-          <PadKey dir="right" keyName="D" caption={t('右移', 'strafe R')} held={held} press={press} release={release} />
+          <PadKey
+            dir="right"
+            keyName="D"
+            caption={t('右移', 'strafe R')}
+            held={held}
+            press={press}
+            release={release}
+          />
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-[10px] uppercase tracking-[0.14em] text-ink-3">{t('身体', 'body')}</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                variant="accent"
-                size="sm"
-                onClick={onWake}
-                title={t('settle wake · 上电并回到 home', 'settle wake · power up and home it')}
-              >
-                {t('站起来', 'stand up')}
-              </Button>
-              <span className="font-mono text-[10px] text-ink-3">
-                {observation?.driving
-                  ? t('策略在跑', 'policy driving')
-                  : t('没站起来就点这里', 'nothing driving? press here')}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-[10px] uppercase tracking-[0.14em] text-ink-3">{t('技能', 'skills')}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {skills.length > 0 ? (
-                skills.map((skill) => (
-                  <Chip key={skill} title={`act · ${skill}`} onClick={() => onSkill(skill)}>
-                    {skill}
-                  </Chip>
-                ))
-              ) : (
-                <span className="font-mono text-[10.5px] text-ink-3">{t('没有技能', 'no skills')}</span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-[10px] uppercase tracking-[0.14em] text-ink-3">{t('声音', 'sounds')}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {sounds.length > 0 ? (
-                sounds.map((sound) => (
-                  <Chip
-                    key={sound.label + sound.name}
-                    title={`${sound.name} ${JSON.stringify(sound.args ?? {})}`}
-                    onClick={() => onSound(sound)}
-                    className="text-bill/80 hover:border-bill/60 hover:text-bill"
-                  >
-                    {sound.label || sound.name}
-                  </Chip>
-                ))
-              ) : (
-                <span className="font-mono text-[10.5px] text-ink-3">{t('没有声音', 'no sounds')}</span>
-              )}
-            </div>
-          </div>
+        <div className="actions flex min-w-0 flex-1 flex-col">
+          <Button
+            variant="ghost"
+            className="w-full shrink-0 border-pond/20 bg-pond/10 text-pond hover:bg-pond/20"
+            onClick={onWake}
+            title={t('上电并回到初始姿态', 'Power up and return home')}
+          >
+            <Power size={14} />
+            {t('起立', 'Stand up')}
+          </Button>
+          <ActionPicker
+            items={skills}
+            label={t('技能', 'Skills')}
+            icon={Layers}
+            identify={(skill) => skill}
+            describe={(skill) => skill}
+            run={onSkill}
+          />
+          <ActionPicker
+            items={sounds}
+            label={t('声音', 'Sounds')}
+            icon={Music2}
+            identify={(sound) => JSON.stringify([sound.name, sound.args, sound.label])}
+            describe={(sound) => sound.label || sound.name}
+            run={onSound}
+          />
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft pt-2 font-mono text-[10px] text-ink-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft px-4 py-2 text-xs text-ink-3">
         <span>
-          {t('来源', 'source')}{' '}
-          <span className={driving?.source ? 'text-ink-2' : ''}>
-            {driving?.source ?? t('无人', 'nobody')}
-          </span>
+          {t('控制来源', 'Input')}{' '}
+          <span className={driving?.source ? 'text-ink-2' : ''}>{driving?.source ?? t('无', 'None')}</span>
         </span>
         {held.length > 0 && (
           <span className="inline-flex items-center gap-1 text-pond">
             <span className="size-1 rounded-full bg-pond" />
-            {t('键盘在开', 'keyboard held')}
+            {t('手动控制', 'Manual')}
           </span>
         )}
         {driving?.pad && <span className="text-bill">{t('手柄接管中', 'gamepad has it')}</span>}
@@ -186,7 +224,7 @@ export function Hands({
             {t('限速', 'limit')} <span className="text-ink-2">{limited.join(' ')}</span>
           </span>
         )}
-        <span className="ml-auto">{t('松开即停', 'release to stop')}</span>
+        <span className="ml-auto">8 Hz</span>
       </div>
     </div>
   );

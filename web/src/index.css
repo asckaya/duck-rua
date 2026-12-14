@@ -1,42 +1,25 @@
-@import "tailwindcss";
-
-/*
- * microduck panel — a flight deck for a palm-sized robot.
- *
- * One dark material: matte graphite panels, a true black well for anything the robot looks at,
- * hairlines between instruments. Colour is a signal, never decoration, and each hue means one
- * thing only:
- *
- *   bill  = the duck itself      pond = you, acting      reed = clear      rust = refused
- *
- * Type does the same job: the owner speaks in the UI sans, the duck answers in a Ming face, and
- * every name, number and argument is monospace with tabular figures.
- */
+@import 'tailwindcss';
 
 @theme {
-  --color-void: #0a0c0d;
-  --color-panel: #131719;
-  --color-raise: #1a2024;
-  --color-well: #05080a;
-  --color-line: #242b2f;
-  --color-line-soft: #1a2024;
+  --color-void: #0c0d10;
+  --color-panel: #15161a;
+  --color-raise: #212329;
+  --color-well: #101115;
+  --color-line: #2b2d34;
+  --color-line-soft: #23252b;
+  --color-ink: #f0f1f5;
+  --color-ink-2: #b9bdc8;
+  --color-ink-3: #9196a5;
+  --color-bill: #f1b877;
+  --color-pond: #98adff;
+  --color-reed: #67d7b1;
+  --color-rust: #fa7d7f;
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, 'Cascadia Mono', Consolas, monospace;
 
-  --color-ink: #e6e9e6;
-  --color-ink-2: #98a3a1;
-  --color-ink-3: #697573;
-
-  --color-bill: #e9a53f;
-  --color-pond: #5aa9bd;
-  --color-reed: #74b085;
-  --color-rust: #d96a4d;
-
-  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
-    "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-ming: "Songti SC", "Songti TC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC",
-    "SimSun", Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", Consolas, monospace;
-
-  --radius-panel: 14px;
+  --radius-panel: 12px;
 }
 
 @layer base {
@@ -69,7 +52,6 @@
     outline-offset: 2px;
   }
 
-  /* A console is read, not scrolled with a visible scrollbar in the middle of an instrument. */
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-line) transparent;
@@ -86,40 +68,20 @@
 }
 
 @layer components {
-  /* An instrument sitting on the deck: one hairline, no shadow, no rounding beyond the deck's. */
+  button:enabled {
+    cursor: pointer;
+  }
+
   .panel {
     background: var(--color-panel);
-    border: 1px solid var(--color-line-soft);
+    border: 1px solid var(--color-line);
+    box-shadow:
+      inset 0 1px #ffffff03,
+      0 2px 8px #0001;
   }
 
-  /* Anything the robot's own sensors produce is cut into the deck, not laid on top of it. */
   .well {
     background: var(--color-well);
-    box-shadow: inset 0 1px 0 rgb(0 0 0 / 0.6), inset 0 0 0 1px rgb(255 255 255 / 0.03);
-  }
-
-  /* Corner brackets: the viewfinder's only decoration, drawn as four background gradients. */
-  .brackets::before,
-  .brackets::after {
-    content: "";
-    position: absolute;
-    width: 14px;
-    height: 14px;
-    border-color: color-mix(in oklab, var(--color-ink) 42%, transparent);
-    border-style: solid;
-    pointer-events: none;
-  }
-
-  .brackets::before {
-    top: 10px;
-    left: 10px;
-    border-width: 1px 0 0 1px;
-  }
-
-  .brackets::after {
-    right: 10px;
-    bottom: 10px;
-    border-width: 0 1px 1px 0;
   }
 
   .field {
@@ -130,7 +92,9 @@
     padding: 7px 10px;
     font: 12px/1.4 var(--font-mono);
     color: var(--color-ink);
-    transition: border-color 120ms ease, background-color 120ms ease;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease;
   }
 
   .field::placeholder {
@@ -148,8 +112,206 @@
   }
 }
 
-/* The page's own grid: header, deck, and (on a phone) the floating talk button. */
 @utility deck {
   min-height: 0;
   flex: 1 1 auto;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(272px, 1fr);
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+  gap: 16px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.instruments {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) clamp(220px, 34dvh, 352px);
+  gap: 16px;
+}
+nav button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
+  flex: 1;
+  font-weight: 600;
+  color: var(--color-ink-3);
+}
+nav button[aria-pressed='true'] {
+  color: var(--color-ink);
+  box-shadow: inset 0 3px var(--color-pond);
+}
+@media (min-width: 1080px) {
+  .workspace {
+    padding-right: 8px;
+  }
+}
+@media (max-width: 799px), (max-height: 599px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 10px;
+  }
+  .compact-hidden {
+    display: none;
+  }
+  .instruments {
+    gap: 10px;
+    grid-template-rows: minmax(0, 1fr) clamp(206px, 32dvh, 300px);
+  }
+  .panel > header {
+    height: 40px;
+  }
+}
+@media (max-height: 540px) {
+  .instruments {
+    grid-template: minmax(0, 1fr) / 1fr 1fr;
+  }
+}
+
+.viewfinder {
+  background: radial-gradient(ellipse at 45% 98%, #1a2239, transparent 74%), #0d0f14;
+  box-shadow: inset 0 0 0 1px #ffffff09;
+}
+.camera-placeholder {
+  container-type: size;
+  isolation: isolate;
+}
+.signal {
+  position: absolute;
+  bottom: -4%;
+  left: 0;
+  width: 100%;
+  height: 55%;
+  color: #809eff;
+  z-index: -1;
+  mask-image: linear-gradient(transparent, black 26%, black 60%, transparent);
+}
+.camera-message {
+  transform: translateY(-24%);
+}
+@container (height < 165px) or (width < 200px) {
+  .signal {
+    display: none;
+  }
+  .camera-message {
+    transform: none;
+    font-size: 12px;
+  }
+  .camera-message svg {
+    display: none;
+  }
+}
+.controls {
+  container-type: size;
+}
+.pad {
+  width: clamp(148px, 43cqw, 238px);
+}
+.drive-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: clamp(40px, 29cqh, 71px);
+  border-radius: 8px;
+  border: 1px solid #ffffff10;
+  background: linear-gradient(#22242b, #1e2026);
+  color: var(--color-ink-2);
+  font: 12px var(--font-mono);
+}
+.drive-key:hover {
+  border-color: #a3acba;
+}
+.drive-key[aria-pressed='true'] {
+  background: var(--color-pond);
+  color: var(--color-void);
+  border-color: var(--color-pond);
+  box-shadow: none;
+}
+.actions {
+  gap: clamp(6px, 4cqh, 12px);
+}
+.actions > * {
+  height: clamp(32px, 18cqh, 44px);
+}
+@container (width < 440px) {
+  .picker select {
+    padding-left: 10px;
+    font-size: 12px;
+  }
+  .picker label > svg:first-child {
+    display: none;
+  }
+}
+@container (width < 340px) {
+  .controls > div:first-child {
+    padding-inline: 8px;
+    gap: 8px;
+  }
+  .picker {
+    gap: 4px;
+  }
+  .picker select {
+    padding-inline: 6px 18px;
+  }
+  .picker label > svg:last-child {
+    right: 3px;
+  }
+}
+@container (height < 145px) {
+  .controls > div:last-child {
+    padding-block: 3px;
+    font-size: 10px;
+  }
+  .controls > div:first-child {
+    padding-bottom: 4px;
+  }
+}
+@container (height < 160px) {
+  .drive-key {
+    flex-direction: row;
+  }
+}
+.depth-empty {
+  background:
+    radial-gradient(#33353c 0.75px, transparent 1px) center / 16px 16px,
+    var(--color-well);
+  position: relative;
+  isolation: isolate;
+}
+.depth-empty::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at center, var(--color-well) 24%, transparent 72%);
+}
+.panel > header > svg {
+  color: var(--color-ink-2);
+}
+.drive-key span {
+  color: var(--color-ink-3);
+  font-size: 11px;
+}
+.drive-key[aria-pressed='true'] span {
+  color: var(--color-void);
+}
+@container (width > 500px) {
+  .controls > div:first-child {
+    padding-inline: 24px;
+    gap: 32px;
+  }
+}
+.depth {
+  container-type: size;
+}
+.depth > .grid {
+  width: min(100%, max(112px, 100cqh - 90px));
 }

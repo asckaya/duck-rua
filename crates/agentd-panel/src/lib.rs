@@ -5,6 +5,7 @@ use tokio_stream::StreamExt;
 
 pub mod audio;
 mod chat;
+mod controls;
 pub mod depth;
 mod frames;
 mod openapi;
@@ -12,6 +13,7 @@ mod page;
 mod routes;
 mod settings;
 mod state;
+mod telemetry;
 mod voice;
 
 pub use routes::serve;
@@ -19,7 +21,7 @@ pub use state::{camera_from, view_from};
 
 pub use agentd_mcp::think::render;
 
-pub use settings::sounds;
+pub use controls::sounds;
 
 pub(crate) fn stream_of(events: Vec<Value>) -> Response {
     let stream = tokio_stream::iter(events)

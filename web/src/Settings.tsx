@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getConfig, saveConfig, speak, testModel, type ConfigPatch } from './api';
 import { LOCALE_NAME, LOCALES, setLocale, useLocale, useT } from './i18n';
 import { Button, Field, cn } from './ui';
-import { Check, Loader2, Play, Save, X } from 'lucide-react';
+import { Check, Loader2, Play, Save, Settings2, X } from 'lucide-react';
 
 type Fields = {
   base: string;
@@ -50,7 +50,7 @@ function KeySet({ set }: { set: boolean }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full border px-1.5 py-px font-mono text-[8.5px]',
+        'inline-flex items-center gap-1 rounded-full border px-1.5 py-px font-mono text-[11px]',
         set ? 'border-reed/35 text-reed' : 'border-line text-ink-3',
       )}
     >
@@ -64,10 +64,10 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   return (
     <section className="flex flex-col gap-2.5 py-5 first:pt-1 last:pb-1">
       <div className="flex items-baseline gap-2">
-        <h3 className="text-[11px] tracking-[0.04em] text-ink">{title}</h3>
+        <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
         <span className="h-px flex-1 bg-line-soft" />
       </div>
-      {note ? <p className="text-[10px] leading-relaxed text-ink-3">{note}</p> : null}
+      {note ? <p className="text-xs leading-relaxed text-ink-3">{note}</p> : null}
       {children}
     </section>
   );
@@ -75,11 +75,13 @@ function Group({ title, note, children }: { title: string; note?: string; childr
 
 export function Settings({
   open,
+  initialSection,
   onClose,
   notify,
   onSaved,
 }: {
   open: boolean;
+  initialSection: 'model' | 'camera';
   onClose: () => void;
   notify: (text: string, bad?: boolean) => void;
   onSaved: () => void;
@@ -94,24 +96,34 @@ export function Settings({
   const [testing, setTesting] = useState(false);
   const [trying, setTrying] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; detail: string } | null>(null);
-  const first = useRef<HTMLInputElement>(null);
+  const sections = {
+    model: t('模型', 'Model'),
+    camera: t('画面', 'Camera'),
+    asr: t('识别', 'Input'),
+    tts: t('合成', 'Output'),
+  };
+  const [section, setSection] = useState<keyof typeof sections>('model');
 
   useEffect(() => {
-    if (!open || load === 'loading' || load === 'ready') return;
+    if (!open) return;
+    setSection(initialSection);
+    setTest(null);
+    let active = true;
     setLoad('loading');
     getConfig()
       .then(({ config, path }) => {
+        if (!active) return;
         setFields({
           base: config.llm.base,
           model: config.llm.model,
           key: '',
-          reasoning: config.llm.reasoning,
+          reasoning: config.llm.reasoning === 'none' ? 'off' : config.llm.reasoning,
           cameraUrl: config.camera.url,
           cameraWidth: String(config.camera.width),
           viewHost: config.view.host,
           asrBase: config.asr.base,
           asrModel: config.asr.model,
-          asrLang: config.asr.language,
+          asrLang: config.asr.language ?? '',
           asrKey: '',
           ttsBase: config.tts.base,
           ttsModel: config.tts.model,
@@ -122,13 +134,16 @@ export function Settings({
         setKeys({ llm: config.llm.key_set, asr: config.asr.key_set, tts: config.tts.key_set });
         setPath(path);
         setLoad('ready');
-        window.setTimeout(() => first.current?.focus(), 60);
       })
       .catch((caught: unknown) => {
+        if (!active) return;
         setLoad('failed');
         notify(t('读不到配置：{why}', 'cannot read the configuration: {why}', { why: reason(caught) }), true);
       });
-  }, [open, load, notify]);
+    return () => {
+      active = false;
+    };
+  }, [open, initialSection, notify]);
 
   const set = (name: keyof Fields) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFields((before) => ({ ...before, [name]: event.target.value }));
@@ -136,9 +151,13 @@ export function Settings({
 
   const trimmed = (value: string) => value.trim();
 
-  /** A whole config in one body: the daemon writes the file, then answers with fresh status. */
   const patch = (): ConfigPatch => ({
-    llm: { base: trimmed(fields.base), model: trimmed(fields.model), key: trimmed(fields.key) || null, reasoning: trimmed(fields.reasoning) },
+    llm: {
+      base: trimmed(fields.base),
+      model: trimmed(fields.model),
+      key: trimmed(fields.key) || null,
+      reasoning: trimmed(fields.reasoning),
+    },
     camera: {
       url: trimmed(fields.cameraUrl),
       width: Math.max(64, Math.min(1280, Number(fields.cameraWidth) || 512)),
@@ -148,7 +167,7 @@ export function Settings({
       base: trimmed(fields.asrBase),
       model: trimmed(fields.asrModel),
       key: trimmed(fields.asrKey) || null,
-      language: trimmed(fields.asrLang) || 'zh',
+      language: trimmed(fields.asrLang),
     },
     tts: {
       base: trimmed(fields.ttsBase),
@@ -162,12 +181,15 @@ export function Settings({
   const save = async () => {
     setSaving(true);
     try {
-      const { ok, status } = await saveConfig(patch());
-      if (!ok) throw new Error(t('被拒绝了', 'the daemon refused it'));
-      setKeys({ llm: keys.llm || !!trimmed(fields.key), asr: keys.asr || !!trimmed(fields.asrKey), tts: keys.tts || !!trimmed(fields.ttsKey) });
+      await saveConfig(patch());
+      setKeys({
+        llm: keys.llm || !!trimmed(fields.key),
+        asr: keys.asr || !!trimmed(fields.asrKey),
+        tts: keys.tts || !!trimmed(fields.ttsKey),
+      });
       setFields((before) => ({ ...before, key: '', asrKey: '', ttsKey: '' }));
       notify(t('已保存', 'saved'));
-      if (status) onSaved();
+      onSaved();
       onClose();
     } catch (caught) {
       notify(t('没保存上：{why}', 'not saved: {why}', { why: reason(caught) }), true);
@@ -217,7 +239,7 @@ export function Settings({
     <>
       <div
         className={cn(
-          'fixed inset-0 z-40 bg-void/70 backdrop-blur-[2px] transition-opacity duration-200',
+          'fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px] transition-opacity duration-200',
           open ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
         onClick={onClose}
@@ -225,7 +247,7 @@ export function Settings({
       />
       <div
         className={cn(
-          'fixed bottom-0 right-0 z-50 flex w-[min(440px,100vw)] flex-col border-l border-line bg-panel',
+          'fixed bottom-0 right-0 z-50 flex w-[min(480px,100vw)] flex-col border-l border-line bg-panel',
           'transition-transform duration-250 ease-out',
           open ? 'translate-x-0' : 'pointer-events-none translate-x-full',
         )}
@@ -236,15 +258,31 @@ export function Settings({
         inert={!open}
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
-          <span className="grid size-5 place-items-center rounded-[4px] border border-line font-ming text-[10px] text-ink-2">
-            {t('设', 'S')}
-          </span>
-          <h2 className="text-[12px] text-ink">{t('设置', 'Settings')}</h2>
-          {path && <span className="truncate font-mono text-[9px] text-ink-3">{path}</span>}
+          <Settings2 size={19} />
+          <h2 className="shrink-0 text-base font-semibold">{t('设置', 'Settings')}</h2>
+          <div className="flex items-center gap-1.5 ml-auto" role="group" aria-label={t('语言', 'Language')}>
+            {LOCALES.map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setLocale(code)}
+                aria-pressed={active === code}
+                className={cn(
+                  'rounded-md border px-2.5 py-1 text-[11px] transition-colors',
+                  active === code
+                    ? 'border-pond/50 bg-pond/15 text-ink'
+                    : 'border-line bg-raise text-ink-2 hover:text-ink',
+                )}
+              >
+                {LOCALE_NAME[code]}
+              </button>
+            ))}
+          </div>
+
           <Button
             size="icon"
             variant="quiet"
-            className="ml-auto"
+
             onClick={onClose}
             aria-label={t('关闭', 'Close')}
           >
@@ -252,7 +290,24 @@ export function Settings({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3.5">
+        <div
+          className="flex shrink-0 gap-1 border-b border-line px-4"
+          role="group"
+          aria-label={t('设置分类', 'Categories')}
+        >
+          {(Object.keys(sections) as Array<keyof typeof sections>).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={section === key}
+              onClick={() => setSection(key)}
+              className="flex-1 border-b-2 border-transparent py-3 text-[13px] text-ink-3 hover:text-ink aria-pressed:border-pond aria-pressed:text-pond"
+            >
+              {sections[key]}
+            </button>
+          ))}
+        </div>
+        <div key={section} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
           {load === 'loading' && (
             <div className="flex items-center gap-2 py-6 text-[11px] text-ink-3">
               <Loader2 size={13} className="animate-spin" /> {t('读配置…', 'reading the configuration…')}
@@ -269,158 +324,191 @@ export function Settings({
 
           {load === 'ready' && (
             <div className="flex flex-col divide-y divide-line-soft">
-              <Group
-                title={t('语言', 'Language')}
-                note={t(
-                  '面板跟着这个走；鸭子自己说的话不变，还是中文。',
-                  'The panel follows this; the duck keeps speaking its own language.',
-                )}
-              >
-                <div className="flex items-center gap-1.5" role="group" aria-label={t('语言', 'Language')}>
-                  {LOCALES.map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setLocale(code)}
-                      aria-pressed={active === code}
-                      className={cn(
-                        'rounded-lg border px-2.5 py-1 text-[11px] transition-colors',
-                        active === code
-                          ? 'border-pond/50 bg-pond/15 text-ink'
-                          : 'border-line bg-raise text-ink-2 hover:text-ink',
-                      )}
-                    >
-                      {LOCALE_NAME[code]}
-                    </button>
-                  ))}
-                </div>
-              </Group>
+              {section === 'model' && (
+                <Group
+                  title={t('语言模型', 'Language model')}
+                  note={t(
+                    '使用兼容 OpenAI 的对话接口。更改模型配置会重置对话。',
+                    'Use an OpenAI-compatible chat endpoint. Changing the model configuration resets the conversation.',
+                  )}
+                >
+                  <Field
+                    label={t('地址', 'address')}
+                    value={fields.base}
+                    onChange={set('base')}
+                    placeholder="http://127.0.0.1:8000/v1"
+                  />
+                  <Field
+                    label={t('模型', 'model')}
+                    value={fields.model}
+                    onChange={set('model')}
+                    placeholder="qwen2.5-vl-7b"
+                  />
+                  <Field
+                    label="API key"
+                    value={fields.key}
+                    onChange={set('key')}
+                    placeholder={keyPlaceholder(keys.llm)}
+                    type="password"
+                    aside={<KeySet set={keys.llm} />}
+                    hint={t('地址不变时，留空保留原密钥。', 'Leave blank to keep the key for the same address.')}
+                  />
+                  <Field
+                    label={t('推理强度', 'Reasoning effort')}
+                    hint={t(
+                      '留空使用服务端默认值，off 关闭推理。',
+                      'Leave blank for the server default. Choose off to disable reasoning.',
+                    )}
+                  >
+                    <select className="field h-10" value={fields.reasoning} onChange={set('reasoning')}>
+                      <option value="">{t('服务端默认', 'Server default')}</option>
+                      {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'].map((level) => (
+                        <option key={level}>{level}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="ghost" onClick={probe} disabled={testing || !fields.base}>
+                      {testing ? <Loader2 size={11} className="animate-spin" /> : null}
+                      {testing ? t('试…', 'trying…') : t('测试连接', 'Test connection')}
+                    </Button>
+                    {test && (
+                      <span
+                        className={cn('min-w-0 truncate font-mono text-xs', test.ok ? 'text-reed' : 'text-rust')}
+                      >
+                        {test.ok ? <Check size={9} className="mr-0.5 inline" /> : null}
+                        {test.detail || (test.ok ? t('通了', 'it answered') : t('没通', 'no answer'))}
+                      </span>
+                    )}
+                  </div>
+                </Group>
+              )}
 
-              <Group
-                title={t('模型', 'Model')}
-                note={t(
-                  '这只鸭子的脑子。走 OpenAI 兼容的 /chat/completions，流式。',
-                  'The brain. Speaks the OpenAI-compatible /chat/completions API, streaming.',
-                )}
-              >
-                <Field label={t('地址', 'address')} value={fields.base} onChange={set('base')} placeholder="http://127.0.0.1:8000/v1" inputRef={first} />
-                <Field label={t('模型', 'model')} value={fields.model} onChange={set('model')} placeholder="qwen2.5-vl-7b" />
-                <Field
-                  label="key"
-                  value={fields.key}
-                  onChange={set('key')}
-                  placeholder={keyPlaceholder(keys.llm)}
-                  type="password"
-                  aside={<KeySet set={keys.llm} />}
-                  hint={t(
-                    '留空就是用下面这个文件里已经有的那把。',
-                    'Leave it blank to keep the key already in the file below.',
+              {section === 'camera' && (
+                <Group
+                  title={t('画面来源', 'Camera sources')}
+                  note={t('由机器人连接摄像头和仿真服务。', 'The robot connects to the camera and simulator.')}
+                >
+                  <Field
+                    label={t('摄像头', 'camera')}
+                    value={fields.cameraUrl}
+                    onChange={set('cameraUrl')}
+                    placeholder="http://127.0.0.1:8080/frame"
+                  />
+                  <Field
+                    label={t('宽度', 'width')}
+                    value={fields.cameraWidth}
+                    onChange={set('cameraWidth')}
+                    type="number"
+                    aside={<span className="font-mono text-[11px] text-ink-3">64–1280</span>}
+                    hint={t(
+                      '送给模型的图会被裁到这个宽度；原件不进上下文。',
+                      'Pictures sent to the model are scaled to this width; the original never enters the context.',
+                    )}
+                  />
+                  <Field
+                    label={t('仿真画面', 'sim view')}
+                    value={fields.viewHost}
+                    onChange={set('viewHost')}
+                    placeholder="127.0.0.1:7902"
+                  />
+                </Group>
+              )}
+
+              {section === 'asr' && (
+                <Group
+                  title={t('语音识别', 'Speech recognition')}
+                  note={t(
+                    '将麦克风录音发送到识别服务转写。',
+                    'Transcribe microphone recordings using the configured service.',
                   )}
-                />
-                <Field
-                  label={t('思考', 'reasoning')}
-                  value={fields.reasoning}
-                  onChange={set('reasoning')}
-                  placeholder={t('服务端默认', 'server default')}
-                  hint={t(
-                    'off / minimal / low / medium / high / xhigh / ultra / max。写 off 就是明确不思考，留空是让服务端自己定（多数就是不动脑）。',
-                    'off, minimal, low, medium, high, xhigh, ultra or max. `off` says nobody thinks; blank leaves it to the server, which usually means the same thing.',
-                  )}
-                />
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="ghost" onClick={probe} disabled={testing || !fields.base}>
-                    {testing ? <Loader2 size={11} className="animate-spin" /> : null}
-                    {testing ? t('试…', 'trying…') : t('试一句', 'try a line')}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] text-ink-3">{t('服务', 'service')}</span>
+                    <KeySet set={keys.asr} />
+                  </div>
+                  <Field
+                    label={t('地址', 'address')}
+                    value={fields.asrBase}
+                    onChange={set('asrBase')}
+                    placeholder="http://127.0.0.1:9000/v1"
+                  />
+                  <Field
+                    label={t('模型', 'model')}
+                    value={fields.asrModel}
+                    onChange={set('asrModel')}
+                    placeholder="whisper-1"
+                  />
+                  <Field
+                    label={t('语言', 'language')}
+                    value={fields.asrLang}
+                    onChange={set('asrLang')}
+                    placeholder="zh"
+                  />
+                  <Field
+                    label="API key"
+                    value={fields.asrKey}
+                    onChange={set('asrKey')}
+                    placeholder={keyPlaceholder(keys.asr)}
+                    type="password"
+                  />
+                </Group>
+              )}
+
+              {section === 'tts' && (
+                <Group
+                  title={t('语音合成', 'Speech synthesis')}
+                  note={t('由合成服务生成音频，在面板播放。', 'Play synthesised speech in this panel.')}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] text-ink-3">{t('服务', 'service')}</span>
+                    <KeySet set={keys.tts} />
+                  </div>
+                  <Field
+                    label={t('地址', 'address')}
+                    value={fields.ttsBase}
+                    onChange={set('ttsBase')}
+                    placeholder="http://127.0.0.1:9880/v1"
+                  />
+                  <Field
+                    label={t('模型', 'model')}
+                    value={fields.ttsModel}
+                    onChange={set('ttsModel')}
+                    placeholder="tts-1"
+                  />
+                  <Field
+                    label={t('音色', 'voice')}
+                    value={fields.ttsVoice}
+                    onChange={set('ttsVoice')}
+                    placeholder="zh-CN-XiaoxiaoNeural"
+                  />
+                  <Field
+                    label={t('格式', 'format')}
+                    value={fields.ttsFormat}
+                    onChange={set('ttsFormat')}
+                    placeholder="wav"
+                    hint={t('wav 或 mp3；wav 一定是流。', 'wav or mp3; wav is always streamed.')}
+                  />
+                  <Field
+                    label="API key"
+                    value={fields.ttsKey}
+                    onChange={set('ttsKey')}
+                    placeholder={keyPlaceholder(keys.tts)}
+                    type="password"
+                  />
+                  <Button size="sm" variant="ghost" onClick={tryMouth} disabled={trying}>
+                    {trying ? <Loader2 size={11} className="animate-spin" /> : <Play size={11} />}
+                    {trying ? t('在合成…', 'synthesising…') : t('试听', 'Preview voice')}
                   </Button>
-                  {test && (
-                    <span className={cn('min-w-0 truncate font-mono text-[9.5px]', test.ok ? 'text-reed' : 'text-rust')}>
-                      {test.ok ? <Check size={9} className="mr-0.5 inline" /> : null}
-                      {test.detail || (test.ok ? t('通了', 'it answered') : t('没通', 'no answer'))}
-                    </span>
-                  )}
-                </div>
-              </Group>
-
-              <Group
-                title={t('眼', 'Eyes')}
-                note={t(
-                  '摄像头是 daemon 去取的图，不是这个浏览器。',
-                  'The camera is fetched by the daemon, not by this browser.',
-                )}
-              >
-                <Field label={t('摄像头', 'camera')} value={fields.cameraUrl} onChange={set('cameraUrl')} placeholder="http://127.0.0.1:8080/frame" />
-                <Field
-                  label={t('宽度', 'width')}
-                  value={fields.cameraWidth}
-                  onChange={set('cameraWidth')}
-                  type="number"
-                  aside={<span className="font-mono text-[8.5px] text-ink-3">64–1280</span>}
-                  hint={t(
-                    '送给模型的图会被裁到这个宽度；原件不进上下文。',
-                    'Pictures sent to the model are scaled to this width; the original never enters the context.',
-                  )}
-                />
-                <Field label={t('仿真画面', 'sim view')} value={fields.viewHost} onChange={set('viewHost')} placeholder="127.0.0.1:7902" />
-              </Group>
-
-              <Group
-                title={t('耳朵', 'Ears')}
-                note={t(
-                  '面板上传麦克风，daemon 转写。留空就是没有耳朵。',
-                  'The panel uploads the microphone and the daemon transcribes it. Blank means no ears.',
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[9px] text-ink-3">{t('服务', 'service')}</span>
-                  <KeySet set={keys.asr} />
-                </div>
-                <Field label={t('地址', 'address')} value={fields.asrBase} onChange={set('asrBase')} placeholder="http://127.0.0.1:9000/v1" />
-                <Field label={t('模型', 'model')} value={fields.asrModel} onChange={set('asrModel')} placeholder="whisper-1" />
-                <Field label={t('语言', 'language')} value={fields.asrLang} onChange={set('asrLang')} placeholder="zh" />
-                <Field label="key" value={fields.asrKey} onChange={set('asrKey')} placeholder={keyPlaceholder(keys.asr)} type="password" />
-              </Group>
-
-              <Group
-                title={t('嘴', 'Mouth')}
-                note={t(
-                  'daemon 合成，页面只负责把声音放出来。',
-                  'The daemon synthesises; the page only plays what comes back.',
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[9px] text-ink-3">{t('服务', 'service')}</span>
-                  <KeySet set={keys.tts} />
-                </div>
-                <Field label={t('地址', 'address')} value={fields.ttsBase} onChange={set('ttsBase')} placeholder="http://127.0.0.1:9880/v1" />
-                <Field label={t('模型', 'model')} value={fields.ttsModel} onChange={set('ttsModel')} placeholder="tts-1" />
-                <Field label={t('音色', 'voice')} value={fields.ttsVoice} onChange={set('ttsVoice')} placeholder="zh-CN-XiaoxiaoNeural" />
-                <Field
-                  label={t('格式', 'format')}
-                  value={fields.ttsFormat}
-                  onChange={set('ttsFormat')}
-                  placeholder="wav"
-                  hint={t('wav 或 mp3；wav 一定是流。', 'wav or mp3; wav is always streamed.')}
-                />
-                <Field label="key" value={fields.ttsKey} onChange={set('ttsKey')} placeholder={keyPlaceholder(keys.tts)} type="password" />
-                <Button size="sm" variant="ghost" onClick={tryMouth} disabled={trying}>
-                  {trying ? <Loader2 size={11} className="animate-spin" /> : <Play size={11} />}
-                  {trying ? t('在合成…', 'synthesising…') : t('试一下嘴', 'try the mouth')}
-                </Button>
-              </Group>
-
-              <p className="pb-2 text-[9.5px] leading-relaxed text-ink-3">
-                {t(
-                  'key 只写进这台机器人上的文件，不回到这个页面。改完要重启 daemon 才会换模型。',
-                  'Keys are written to a file on this robot and never come back to this page. Restart the daemon to pick up a new model.',
-                )}
-              </p>
+                </Group>
+              )}
             </div>
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2 border-t border-line px-3 py-2.5">
-          <span className="min-w-0 flex-1 truncate font-mono text-[9px] text-ink-3">
-            {load === 'ready' ? t('改完点保存', 'press save when you are done') : ''}
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-3">
+            {load === 'ready' ? path : ''}
           </span>
           <Button size="sm" variant="quiet" onClick={onClose}>
             {t('取消', 'cancel')}

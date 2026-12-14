@@ -4,8 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 export type Prefs = {
   /** transcript column width, px */
   rail: number;
-  /** odometry pane height, px */
-  mapH: number;
   /** head camera's share of the two-eyed plate, 0..1 */
   head: number;
   /**
@@ -17,16 +15,13 @@ export type Prefs = {
    * Dragging the seam turns it off, because a person who moves a divider means it.
    */
   headFit: boolean;
-  closed: { eyes: boolean; tof: boolean; map: boolean; hands: boolean };
   tts: boolean;
 };
 
 export const DEFAULT_PREFS: Prefs = {
   rail: 360,
-  mapH: 124,
   head: 0.5,
   headFit: true,
-  closed: { eyes: false, tof: false, map: false, hands: false },
   tts: false,
 };
 
@@ -39,11 +34,9 @@ function load(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
     return {
-      rail: between(raw.rail, 280, 640, DEFAULT_PREFS.rail),
-      mapH: between(raw.mapH, 96, 480, DEFAULT_PREFS.mapH),
+      rail: between(raw.rail, 300, 520, DEFAULT_PREFS.rail),
       head: between(raw.head, 0.22, 0.78, DEFAULT_PREFS.head),
       headFit: typeof raw.headFit === 'boolean' ? raw.headFit : DEFAULT_PREFS.headFit,
-      closed: { ...DEFAULT_PREFS.closed, ...(raw.closed ?? {}) },
       tts: typeof raw.tts === 'boolean' ? raw.tts : DEFAULT_PREFS.tts,
     };
   } catch {
@@ -66,12 +59,5 @@ export function usePrefs() {
     setPrefs((current) => ({ ...current, ...patch }));
   }, []);
 
-  const toggleSection = useCallback((section: keyof Prefs['closed']) => {
-    setPrefs((current) => ({
-      ...current,
-      closed: { ...current.closed, [section]: !current.closed[section] },
-    }));
-  }, []);
-
-  return { prefs, update, toggleSection };
+  return { prefs, update };
 }

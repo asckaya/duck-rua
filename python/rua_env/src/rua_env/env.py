@@ -55,8 +55,6 @@ class DuckEnv:
         self._done = False
         self._truncated = False
         self._reason = ""
-        self._auto_waiting = False
-        self._closed = False
 
     @property
     def done(self) -> bool:
@@ -71,10 +69,7 @@ class DuckEnv:
         return self._observation
 
     async def reset(self) -> dict[str, Any]:
-        if self._duck is not None:
-            await self._duck.close()
-            self._duck = None
-        self._closed = False
+        await self.close()
         self._steps.clear()
         self._observation = None
         self._used = 0
@@ -85,21 +80,17 @@ class DuckEnv:
         # The last episode's deadline is in the past; the first look must not be charged to it.
         self._deadline = None
         self._duck, self._pose = await self._boot()
-        observation = await self.observe_json()
+        try:
+            observation = await self.observe_json()
+        except BaseException:
+            await self.close()
+            raise
         self._deadline = None if self.timeout_s is None else time.monotonic() + self.timeout_s
         return observation
 
     async def step_tool(self, tool: str, *, auto_wait: bool = True, **arguments: Any) -> StepResult:
         before = self._shaping
-        result = await self.call(tool, **arguments)
-        if auto_wait and result.job is not None:
-            self._auto_waiting = True
-            try:
-                result = await self.call("wait", job=result.job, timeout_s=30.0)
-            finally:
-                self._auto_waiting = False
-            step = self._steps[-1]
-            step.text, step.failed, step.code = result.text, result.failed, result.code
+        result = await self._execute(tool, arguments, auto_wait=auto_wait)
         observation = await self._observe_or_last()
         done, truncated, reason = self._decide(observation)
         return StepResult(
@@ -118,6 +109,16 @@ class DuckEnv:
         timeout: float | None = None,  # noqa: ASYNC109
         **arguments: Any,
     ) -> ToolResult:
+        return await self._execute(tool, arguments, timeout=timeout)
+
+    async def _execute(
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        *,
+        timeout: float | None = None,  # noqa: ASYNC109
+        auto_wait: bool = False,
+    ) -> ToolResult:
         duck = self._duck
         if duck is None:
             raise RuntimeError("call reset() before using the environment")
@@ -135,28 +136,45 @@ class DuckEnv:
         if remaining is not None:
             timeout = remaining if timeout is None else min(timeout, remaining)
         started = time.perf_counter()
-        try:
-            result = await duck.call(tool, timeout=timeout, **arguments)
-        except TimeoutError:
-            result = ToolResult(text=f"{tool} timed out after {timeout} s", failed=True, code="timeout")
-            if (left := self._remaining()) is not None and left <= 0:
+        result = await self._invoke(duck, tool, arguments, timeout)
+        job = result.job
+        if auto_wait and job is not None:
+            remaining = self._remaining()
+            if remaining is not None and remaining <= 0:
                 self._end("timeout", truncated=True)
+                result = ToolResult(text="episode timed out", failed=True, code="timeout")
+            else:
+                result = await self._invoke(duck, "wait", {"job": job, "timeout_s": 30.0}, remaining)
         step = Step(
             tool=tool,
             arguments=arguments,
             text=result.text,
             failed=result.failed,
             code=result.code,
-            job=result.job,
+            job=job,
             ms=(time.perf_counter() - started) * 1000,
             observation=self._observation,
         )
-        if not self._auto_waiting:
-            self._steps.append(step)
-            if tool not in self.FREE:
-                self._used += 1
-            if self.task.shaping is not None:
-                self._shaping += float(self.task.shaping(step, self.episode()))
+        self._steps.append(step)
+        if tool not in self.FREE:
+            self._used += 1
+        if self.task.shaping is not None:
+            self._shaping += float(self.task.shaping(step, self.episode()))
+        return result
+
+    async def _invoke(
+        self,
+        duck: Duck,
+        tool: str,
+        arguments: dict[str, Any],
+        timeout: float | None,  # noqa: ASYNC109
+    ) -> ToolResult:
+        try:
+            result = await duck.call(tool, timeout=timeout, **arguments)
+        except TimeoutError:
+            result = ToolResult(text=f"{tool} timed out after {timeout} s", failed=True, code="timeout")
+            if (left := self._remaining()) is not None and left <= 0:
+                self._end("timeout", truncated=True)
         return result
 
     async def observe(self) -> ToolResult:
@@ -217,9 +235,6 @@ class DuckEnv:
         return self.task.score(await self.finished()) + self._shaping
 
     async def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
         if self._duck is not None:
             await self._duck.close()
             self._duck = None

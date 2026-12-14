@@ -14,6 +14,16 @@ struct Mock {
 
 impl Mock {
     async fn start(answers: Vec<Value>) -> Self {
+        Self::with(answers, false).await
+    }
+
+    /// A server whose model does not look at pictures: a body carrying an image part is answered
+    /// 400 the way a text-only model behind a gateway is.
+    async fn without_vision(answers: Vec<Value>) -> Self {
+        Self::with(answers, true).await
+    }
+
+    async fn with(answers: Vec<Value>, refuse_images: bool) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -25,8 +35,21 @@ impl Mock {
                 let Some(body) = read_request(&mut stream).await else {
                     continue;
                 };
-                if let Ok(value) = serde_json::from_slice::<Value>(&body) {
+                let parsed = serde_json::from_slice::<Value>(&body).ok();
+                if let Some(value) = parsed.clone() {
                     seen.lock().expect("lock").push(value);
+                }
+                // A refusal does not advance the turn: the retry is the same turn without pixels.
+                if refuse_images && carries_image(parsed.as_ref()) {
+                    let payload = json!({"error": {"message": "this model does not support image input"}}).to_string();
+                    let reply = format!(
+                        "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(reply.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    continue;
                 }
                 let answer = answers
                     .get(turn)
@@ -248,6 +271,10 @@ async fn a_camera() -> String {
     url
 }
 
+fn carries_image(body: Option<&Value>) -> bool {
+    body.and_then(|body| body["messages"].as_array()).is_some_and(|messages| !image_parts(messages).is_empty())
+}
+
 fn image_parts(messages: &[Value]) -> Vec<&Value> {
     messages
         .iter()
@@ -290,4 +317,36 @@ async fn a_picture_a_tool_returns_reaches_the_model_as_an_image() {
         &url[..40.min(url.len())]
     );
     assert!(url.len() > 256, "a whole frame, not an empty string: {} bytes", url.len());
+}
+
+/// A model that cannot see is told so, and the turn still ends with an answer: the pictures are
+/// dropped and the retry goes without them.
+#[tokio::test]
+async fn a_model_that_refuses_pictures_is_retried_without_them() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default()).await.expect("fake robotd");
+
+    let camera = a_camera().await;
+    let mock = Mock::without_vision(vec![asks_for("see", "{}"), says("看得到。")]).await;
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(
+        &config,
+        format!("[llm]\nbase = \"{}\"\nmodel = \"mock\"\n\n[camera]\nurl = \"{camera}\"\nwidth = 64\n", mock.base),
+    )
+    .expect("write config");
+
+    let (ok, stdout, stderr) = think(&socket, &config, "你看到了什么").await;
+    assert!(ok, "the turn must survive a refusal about pictures: {stderr}");
+    assert!(stdout.contains("cannot see pictures"), "the person is told why: {stdout}");
+    assert!(stdout.contains("✓ see"), "the frame is still taken and shown: {stdout}");
+
+    let asked = mock.asked();
+    assert_eq!(asked.len(), 3, "the ask, the refusal, the retry: {asked:?}");
+    assert!(!image_parts(asked[1]["messages"].as_array().expect("messages")).is_empty());
+    assert!(
+        image_parts(asked[2]["messages"].as_array().expect("messages")).is_empty(),
+        "the retry carries no pictures: {:?}",
+        asked[2]["messages"]
+    );
 }

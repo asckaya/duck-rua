@@ -142,6 +142,10 @@ pub struct LlmConfig {
     /// `high`, `xhigh`, `ultra` or `max`. Empty leaves it to the server, and an OpenAI-compatible
     /// server that was never asked reasons not at all.
     pub reasoning: String,
+    /// Whether the model looks at pictures: `on`, `off`, or empty to find out by sending one.
+    /// A text-only model behind a gateway that accepts the request answers 400 about images, and
+    /// that costs one round trip per session — `off` is for a robot that knows.
+    pub vision: String,
 }
 
 impl LlmConfig {
@@ -299,6 +303,7 @@ mod tests {
                 model: "qwen3:8b".into(),
                 key: Some("sk-not-a-real-key".into()),
                 reasoning: "off".into(),
+                vision: String::new(),
             },
             camera: CameraConfig { url: "http://127.0.0.1:8080/frame".into(), width: 640, degrade: true },
             ..Config::default()
@@ -315,6 +320,7 @@ mod tests {
                 model: "m".into(),
                 key: Some("sk-secret".into()),
                 reasoning: String::new(),
+                vision: String::new(),
             },
             camera: CameraConfig::default(),
             ..Config::default()

@@ -20,12 +20,15 @@ pub enum Event {
     Result { name: String, text: String, failed: bool, pictures: Vec<Picture> },
     Reply(String),
     Failure(String),
+    Notice(String),
 }
 
 pub struct Brain {
     llm: Llm,
     tools: Arc<Tools>,
     history: Vec<Value>,
+    /// `Some(false)` once this session has been told the model cannot see. `None` is untried.
+    vision: Option<bool>,
 }
 
 impl std::fmt::Debug for Brain {
@@ -38,7 +41,28 @@ impl Brain {
     pub fn new(llm: Llm, tools: Arc<Tools>) -> Self {
         let mut history = vec![json!({ "role": "system", "content": preamble() })];
         history.shrink_to_fit();
-        Self { llm, tools, history }
+        let vision = llm.vision();
+        Self { llm, tools, history, vision }
+    }
+
+    /// One round trip, with the retry a text-only model costs: the pictures leave the history, the
+    /// model is remembered as blind for the session, and the person is told why.
+    async fn chat<F: FnMut(Event)>(&mut self, emit: &mut F) -> Result<Message, String> {
+        let error = match self.llm.chat(&self.history).await {
+            Ok(message) => return Ok(message),
+            Err(error) => error,
+        };
+        if !error.about_images || self.vision == Some(false) {
+            return Err(error.said);
+        }
+        self.vision = Some(false);
+        self.history.retain(|message| !carries_pictures(message));
+        emit(Event::Notice(format!(
+            "{} cannot see pictures, so the frames stay on the page. `[llm] vision = \"off\"` skips the \
+             failed attempt next time.",
+            self.llm.model
+        )));
+        self.llm.chat(&self.history).await.map_err(|error| error.said)
     }
 
     pub fn describe(&self) -> String {
@@ -64,11 +88,11 @@ impl Brain {
         let mut nudged = false;
 
         for _ in 0..MAX_STEPS {
-            let message = match self.llm.chat(&self.history).await {
+            let message = match self.chat(&mut emit).await {
                 Ok(message) => message,
-                Err(error) => {
+                Err(said) => {
                     self.history.truncate(self.history.len() - 1);
-                    emit(Event::Failure(error));
+                    emit(Event::Failure(said));
                     return;
                 }
             };
@@ -118,7 +142,12 @@ impl Brain {
                 });
                 let mut content = output.text;
                 if images > 0 {
-                    content.push_str(&format!("\n[{images} image(s) attached to this result]"));
+                    let note = if self.vision == Some(false) {
+                        "not shown to you; the person sees them on the page"
+                    } else {
+                        "attached to this result"
+                    };
+                    content.push_str(&format!("\n[{images} image(s), {note}]"));
                 }
                 self.history.push(json!({
                     "role": "tool",
@@ -127,7 +156,7 @@ impl Brain {
                 }));
                 shots.extend(pictures);
             }
-            if !shots.is_empty() {
+            if !shots.is_empty() && self.vision != Some(false) {
                 self.history.push(pictures_message(&shots));
             }
         }
@@ -193,6 +222,11 @@ fn preamble() -> String {
 /// `user` message. So the pictures follow the replies they belong to, in one message after all of
 /// them — one message per call would sit between two `tool` replies, and `history::mend` only
 /// keeps a turn whose replies are contiguous.
+/// The only kind of message this loop puts pixels in.
+fn carries_pictures(message: &Value) -> bool {
+    message["role"] == "user" && message["content"].is_array()
+}
+
 fn pictures_message(pictures: &[Picture]) -> Value {
     let mut parts: Vec<Value> = Vec::with_capacity(pictures.len() + 1);
     parts.push(json!({

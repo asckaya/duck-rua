@@ -40,6 +40,7 @@ impl Event {
             }),
             Event::Reply(text) => json!({"kind": "reply", "text": text}),
             Event::Failure(text) => json!({"kind": "failure", "text": text}),
+            Event::Notice(text) => json!({"kind": "notice", "text": text}),
         }
     }
 }
@@ -57,6 +58,7 @@ pub fn render(event: &Event) -> String {
         }
         Event::Reply(text) => format!("🦆 {text}"),
         Event::Failure(text) => format!("! {text}"),
+        Event::Notice(text) => format!("· {text}"),
     }
 }
 

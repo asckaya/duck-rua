@@ -93,6 +93,8 @@ pub struct Llm {
     pub model: String,
     key: Option<String>,
     reasoning: Option<Reasoning>,
+    /// `Some(false)` is a model known not to look at pictures. `None` is "nobody said".
+    vision: Option<bool>,
     client: reqwest::Client,
 }
 
@@ -126,6 +128,7 @@ impl Llm {
             model: model.into(),
             key: key.filter(|key| !key.is_empty()),
             reasoning: None,
+            vision: None,
             client,
         }
     }
@@ -139,6 +142,15 @@ impl Llm {
 
     pub fn reasoning(&self) -> Option<Reasoning> {
         self.reasoning
+    }
+
+    pub fn with_vision(mut self, vision: Option<bool>) -> Self {
+        self.vision = vision;
+        self
+    }
+
+    pub fn vision(&self) -> Option<bool> {
+        self.vision
     }
 
     pub async fn ping(&self) -> Result<String, String> {
@@ -177,7 +189,7 @@ impl Llm {
         format!("{} via {}", self.model, self.base_url)
     }
 
-    pub(super) async fn chat(&self, messages: &[Value]) -> Result<Message, String> {
+    pub(super) async fn chat(&self, messages: &[Value]) -> Result<Message, ChatError> {
         let body = ChatBody {
             model: &self.model,
             messages,
@@ -190,18 +202,42 @@ impl Llm {
         if let Some(key) = &self.key {
             request = request.bearer_auth(key);
         }
-        let response =
-            request.json(&body).send().await.map_err(|error| format!("could not reach the model: {error}"))?;
+        let response = request
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| ChatError { said: format!("could not reach the model: {error}"), about_images: false })?;
 
         let status = response.status();
-        let text = response.text().await.map_err(|error| format!("the model's reply was unreadable: {error}"))?;
+        let text = response.text().await.map_err(|error| ChatError {
+            said: format!("the model's reply was unreadable: {error}"),
+            about_images: false,
+        })?;
         if !status.is_success() {
-            return Err(format!("the model answered {status}: {}", first_line(&text)));
+            return Err(ChatError {
+                about_images: status.is_client_error() && blames_images(&text),
+                said: format!("the model answered {status}: {}", first_line(&text)),
+            });
         }
-        let value: Value =
-            serde_json::from_str(&text).map_err(|error| format!("the model's reply was not JSON: {error}"))?;
-        interpret(&value)
+        let value: Value = serde_json::from_str(&text).map_err(|error| ChatError {
+            said: format!("the model's reply was not JSON: {error}"),
+            about_images: false,
+        })?;
+        interpret(&value).map_err(|said| ChatError { said, about_images: false })
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatError {
+    pub said: String,
+    /// The refusal was about the image parts. An OpenAI-compatible server has no field for "I
+    /// cannot see", so the sentence is what says it — worth one retry without them.
+    pub about_images: bool,
+}
+
+fn blames_images(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["image", "vision", "multimodal", "media", "picture"].iter().any(|word| lower.contains(word))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -326,6 +362,14 @@ mod tests {
         assert_eq!(Reasoning::parse("xhigh").expect("xhigh").effort(), "xhigh");
         let said = Reasoning::parse("bogus").expect_err("unknown level");
         assert!(said.contains("minimal, low, medium, high"), "{said}");
+    }
+
+    #[test]
+    fn a_refusal_about_pictures_is_recognised_and_others_are_not() {
+        assert!(blames_images("400: this model does not support image input"));
+        assert!(blames_images("{\"error\":\"multimodal input is not enabled\"}"));
+        assert!(!blames_images("429: rate limited"));
+        assert!(!blames_images("400: tool_choice must be auto"));
     }
 
     #[test]

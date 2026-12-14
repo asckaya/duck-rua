@@ -119,6 +119,8 @@ struct LlmUpdate {
     /// Absent keeps what the file has; empty clears it back to the server's own default.
     #[serde(default)]
     reasoning: Option<String>,
+    #[serde(default)]
+    vision: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -167,7 +169,18 @@ pub(crate) async fn write_config(
                 .effort()
                 .to_owned(),
         };
-        config.llm = LlmConfig { base, model: llm.model.trim().to_owned(), key, reasoning };
+        let vision = match llm.vision.as_deref().map(str::trim) {
+            None => config.llm.vision.clone(),
+            Some("") => String::new(),
+            Some(asked @ ("on" | "off")) => asked.to_owned(),
+            Some(other) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("[llm] vision: `{other}` is not a setting. Use on, off, or empty to ask the model."),
+                ));
+            }
+        };
+        config.llm = LlmConfig { base, model: llm.model.trim().to_owned(), key, reasoning, vision };
     }
 
     if let Some(camera) = update.camera {

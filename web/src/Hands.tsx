@@ -2,7 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import type { Observation, Sound } from './api';
 import type { Dir } from './useTeleop';
 import { useT } from './i18n';
-import { Chip, cn } from './ui';
+import { Button, Chip, cn } from './ui';
 
 type Props = {
   observation: Observation | null;
@@ -13,6 +13,7 @@ type Props = {
   release: (token: string) => void;
   onSkill: (skill: string) => void;
   onSound: (sound: Sound) => void;
+  onWake: () => void;
 };
 
 function PadKey({
@@ -87,6 +88,7 @@ export function Hands({
   release,
   onSkill,
   onSound,
+  onWake,
 }: Props) {
   const t = useT();
   const driving = observation?.driving;
@@ -109,6 +111,25 @@ export function Hands({
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-[10px] uppercase tracking-[0.14em] text-ink-3">{t('身体', 'body')}</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="accent"
+                size="sm"
+                onClick={onWake}
+                title={t('settle wake · 上电并回到 home', 'settle wake · power up and home it')}
+              >
+                {t('站起来', 'stand up')}
+              </Button>
+              <span className="font-mono text-[10px] text-ink-3">
+                {observation?.driving
+                  ? t('策略在跑', 'policy driving')
+                  : t('没站起来就点这里', 'nothing driving? press here')}
+              </span>
+            </div>
+          </div>
+
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-[10px] uppercase tracking-[0.14em] text-ink-3">{t('技能', 'skills')}</span>
             <div className="flex flex-wrap gap-1.5">

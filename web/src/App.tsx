@@ -633,6 +633,7 @@ export function App() {
                   release={teleop.release}
                   onSkill={(skill) => void runTool('act', { skill })}
                   onSound={(sound: Sound) => void runTool(sound.name, sound.args)}
+                  onWake={() => void runTool('settle', { state: 'wake' })}
                 />
               </Panel>
             </div>

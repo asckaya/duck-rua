@@ -87,6 +87,9 @@ pub fn view_from(config: &agentd_config::ViewConfig) -> Option<Arc<dyn Eyeball>>
 
 pub(crate) const FRAME_GAP: Duration = Duration::from_millis(110);
 pub(crate) const VIEW_GAP: Duration = Duration::from_millis(100);
+/// Longer than `gap * 3`: a 720p PNG takes ~0.43 s off the robot's `mediad`, and 330 ms of
+/// patience answered 503 on every still frame.
+const PICTURE_PATIENCE: Duration = Duration::from_secs(3);
 const BOUNDARY: &str = "agentd.frame";
 
 impl Panel {
@@ -95,7 +98,7 @@ impl Panel {
         if let Some(image) = pictures.borrow().clone() {
             return Ok(image);
         }
-        match tokio::time::timeout(gap * 3, pictures.changed()).await {
+        match tokio::time::timeout(PICTURE_PATIENCE.max(gap * 3), pictures.changed()).await {
             Ok(Ok(())) => pictures.borrow().clone().ok_or_else(|| "the camera produced no picture".to_owned()),
             Ok(Err(_)) => Err("the camera stopped".to_owned()),
             Err(_) => Err("the camera did not answer".to_owned()),

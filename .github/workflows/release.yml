@@ -97,13 +97,16 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            A patch on the 0.2.0 line: a timed-out episode can now be read back and reset.
+            A patch on the 0.2.0 line: the panel's still frame answers, and the duck can be stood up
+            from the panel.
 
-            The deadline stayed in the past once a timeout ended an episode, so `finished()` and
-            `reward()` raised `RuntimeError: episode timed out` and `reset()` raised on its first
-            observation. In an `EnvPool` that made one expired slot fail the whole gather. The
-            episode's reads no longer re-arm the clock, winding down falls back to the last
-            observation the backend gave, and reset installs a fresh deadline before it looks.
+            `/api/frame` gave 503 on every request against a real robot: the panel waited
+            `FRAME_GAP * 3` (330 ms) for a picture, and `mediad` takes about 0.43 s to produce a
+            1280×720 PNG on the Zero 3W. A still frame now waits up to three seconds, so the
+            camera's own pace is what bounds it rather than an unrelated gap constant.
+
+            The hands panel gains a **stand up** button that calls `settle wake` — enable, power to
+            home, end the seat — which is the documented answer to "the policy is not driving".
 
             - `agentd` and `puppet` for Linux x86_64 (glibc and static musl), Linux aarch64 (static
               musl), and macOS arm64.

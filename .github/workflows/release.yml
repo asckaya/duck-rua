@@ -38,7 +38,7 @@ jobs:
         env:
           RUSTFLAGS: ${{ contains(matrix.target, 'musl') && '-C linker=rust-lld' || '' }}
         run: |
-          cargo build --release --target ${{ matrix.target }} -p agentd --features web,think,mcp
+          cargo build --release --target ${{ matrix.target }} -p agentd --features web,think,mcp,http
           cargo build --release --target ${{ matrix.target }} -p agentd-puppet
       - name: package
         run: |

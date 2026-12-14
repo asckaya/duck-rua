@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agentd_core::Observation;
+use agentd_core::observe::head_angles;
 use duck_ipc_proto::{HeadParams, LookParams};
 use serde::Deserialize;
 
@@ -138,21 +139,10 @@ impl Tools {
         if wanted.iter().flatten().any(|angle| !angle.is_finite() || angle.abs() > std::f64::consts::PI) {
             return Output::fail("head angles are radians, and finite");
         }
-        let mut current = [0.0; 4];
-        if let (Some(state), Some(model)) = (self.duck.state(), self.duck.model()) {
-            for (index, name) in model.head_joints.iter().enumerate() {
-                let slot = match name.as_str() {
-                    "neck_pitch" => 0,
-                    "head_pitch" => 1,
-                    "head_yaw" => 2,
-                    "head_roll" => 3,
-                    _ => continue,
-                };
-                if let Some(angle) = state.head.get(index) {
-                    current[slot] = *angle;
-                }
-            }
-        }
+        let current = match (self.duck.state(), self.duck.model()) {
+            (Some(state), Some(model)) => head_angles(&state, &model),
+            _ => [0.0; 4],
+        };
         let target: Vec<f64> = wanted.iter().enumerate().map(|(slot, value)| value.unwrap_or(current[slot])).collect();
         let params = HeadParams {
             neck_pitch: target[0],

@@ -20,6 +20,7 @@ pub(crate) async fn status(State(panel): State<Panel>) -> Json<Value> {
         "tts_model": shared.config.tts.model,
         "tts_voice": shared.config.tts.voice,
         "tools": agentd_mcp::catalog::names(),
+        "daemon": panel.tools.speaks(),
         "config_path": shared.path.display().to_string(),
     }))
 }

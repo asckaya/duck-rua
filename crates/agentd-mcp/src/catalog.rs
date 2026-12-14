@@ -1,5 +1,4 @@
-use std::sync::OnceLock;
-
+use agentd_core::duck::Speaks;
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,10 +79,13 @@ const SCAN: &str = "Turn in place through a few headings and return a picture at
      brings back the headings and the pictures.";
 
 const HEAD: &str = "The head's four joints, in radians: `neck_pitch`, `head_pitch`, `head_yaw`, \
-     `head_roll`. This is the joint values themselves, where `see` with `x/y/z` asks for a gaze \
-     point and lets the daemon solve it — use `head` for a sweep, a shake, or holding a pose, and \
-     `see` when there is something to look at. Omitted joints keep their current angle, so one \
-     field moves one joint; `alpha` overrides the glide rate for a fast movement.";
+     `head_roll`. Signs are not the obvious ones: `neck_pitch` positive looks up, `head_pitch` \
+     positive looks **down** (it is the joint that lowers the camera), `head_yaw` positive looks \
+     left, and `head_roll` positive tilts left. This is the joint values themselves, where `see` \
+     with `x/y/z` asks for a gaze point and lets the daemon solve it — use `head` for a sweep, a \
+     shake, or holding a pose, and `see` when there is something to look at. Omitted joints keep \
+     the angle they are measured at, so one field moves one joint; `alpha` overrides the glide \
+     rate for a fast movement.";
 
 const STEP: &str = "Move relative to where the duck is standing right now: metres forward, metres left, \
      radians to turn (positive is left, done before the walk). Use this for what a person says \
@@ -111,13 +113,11 @@ const PLACE: &str = "Named places: remember where the duck is, list what it know
      go to one. A place saved in the `map` frame survives a reboot; one saved in `odom` lasts this \
      session. `goto` on a place is a normal `goto` — it returns a job, and `wait` collects it.";
 
-const ACT: &str = "Perform one of the duck's named skills and wait for it to finish: a kick, a spin, a \
-     roulade, a stand-up. The names are the duck's own and differ between robots — read them \
-     from `observe` first, because a name that does not exist is refused. One skill at a time; \
-     these are scripted motions that take over the body while they run. A skill that wants a \
-     target takes one in `command`: three numbers whose meaning belongs to the policy (the \
-     grasp reads the object's place on the floor, `[x, y, 0]` metres from the trunk). It is \
-     refused for a skill with no range, and outside that skill's range.";
+const ACT: &str = "Perform one of the duck's named skills: a kick, a spin, a roulade, a stand-up. The \
+     names are the duck's own and differ between robots — read them from `observe` first, \
+     because a name that does not exist is refused. One skill at a time: these are scripted \
+     motions that take over the body while they run, and the answer says the daemon took the \
+     command, not that the skill has finished.";
 
 const WAIT: &str = "Collect the result of a motion. Give it the job id a move returned, or omit the id to \
      collect whichever job finishes next. Blocks for at most its own timeout, which can be shorter \
@@ -331,25 +331,39 @@ pub fn select(spec: &str) -> Result<Vec<&'static str>, String> {
     Ok(CATALOG.iter().zip(keep).filter(|(_, keep)| *keep).map(|(tool, _)| tool.name).collect())
 }
 
-pub fn openai_tools() -> &'static Value {
-    static TOOLS: OnceLock<Value> = OnceLock::new();
-    TOOLS.get_or_init(|| {
-        Value::Array(
-            CATALOG
-                .iter()
-                .map(|tool| {
-                    json!({
-                        "type": "function",
-                        "function": {
-                            "name": tool.name,
-                            "description": tool.description,
-                            "parameters": (tool.schema)(),
-                        }
-                    })
+/// The tools as a model sees them, for the daemon this session is talking to.
+///
+/// A member the daemon refuses is dropped from the schema rather than documented as
+/// unsupported: the model cannot waste a turn on something it cannot see.
+pub fn openai_tools(speaks: Speaks) -> Value {
+    Value::Array(
+        CATALOG
+            .iter()
+            .map(|tool| {
+                let mut parameters = (tool.schema)();
+                if tool.name == "act" && !speaks.do_command {
+                    drop_member(&mut parameters, "command");
+                }
+                json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": parameters,
+                    }
                 })
-                .collect(),
-        )
-    })
+            })
+            .collect(),
+    )
+}
+
+fn drop_member(schema: &mut Value, member: &str) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.remove(member);
+    }
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        required.retain(|name| name != member);
+    }
 }
 
 fn no_args() -> Value {
@@ -434,8 +448,27 @@ mod tests {
     }
 
     #[test]
+    fn a_member_the_daemon_refuses_leaves_the_schema() {
+        let act = |tools: &Value| {
+            tools
+                .as_array()
+                .expect("an array")
+                .iter()
+                .find(|tool| tool["function"]["name"] == "act")
+                .expect("act")
+                .clone()
+        };
+        let full = openai_tools(Speaks::default());
+        let old = openai_tools(Speaks { api: 65, do_command: false, ..Speaks::default() });
+        assert!(act(&full)["function"]["parameters"]["properties"].get("command").is_some());
+        assert!(act(&old)["function"]["parameters"]["properties"].get("command").is_none());
+        assert_eq!(old.as_array().expect("an array").len(), full.as_array().expect("an array").len());
+    }
+
+    #[test]
     fn the_openai_shape_is_what_a_client_expects() {
-        let tools = openai_tools().as_array().expect("an array");
+        let tools = openai_tools(Speaks::default());
+        let tools = tools.as_array().expect("an array");
         assert_eq!(tools.len(), CATALOG.len());
         assert_eq!(tools[0]["type"], "function");
         assert_eq!(tools[0]["function"]["name"], "observe");

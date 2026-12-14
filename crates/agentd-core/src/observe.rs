@@ -158,6 +158,37 @@ pub struct Observation {
     pub pad: Option<Pad>,
 }
 
+/// The four head angles in `[neck_pitch, head_pitch, head_yaw, head_roll]` order.
+///
+/// `RobotState::head` is the policy's head *command*: a daemon with no policy driving
+/// reports zeros there while the servos are wherever they were left. The measurement is in
+/// `joints`, and `joint_names` says which index is which. Falls back to `head` whole when
+/// the four joints cannot all be placed, rather than mixing one source into the other.
+pub fn head_angles(state: &duck_ipc_proto::RobotState, model: &duck_ipc_proto::ModelResult) -> [f64; 4] {
+    measured_head(&state.head, &state.joints, &model.joint_names).unwrap_or(state.head)
+}
+
+fn measured_head(head: &[f64; 4], joints: &[f64], joint_names: &[String]) -> Option<[f64; 4]> {
+    let mut angles = *head;
+    let mut placed = 0;
+    for (index, name) in joint_names.iter().enumerate() {
+        let Some(slot) = head_slot(name) else { continue };
+        angles[slot] = *joints.get(index)?;
+        placed += 1;
+    }
+    (placed == 4).then_some(angles)
+}
+
+fn head_slot(name: &str) -> Option<usize> {
+    Some(match name {
+        "neck_pitch" => 0,
+        "head_pitch" => 1,
+        "head_yaw" => 2,
+        "head_roll" => 3,
+        _ => return None,
+    })
+}
+
 impl Observation {
     pub fn gather(duck: &Duck, voice: Capability) -> Option<Self> {
         let state = duck.state()?;
@@ -279,7 +310,7 @@ impl Observation {
                 .as_ref()
                 .and_then(|h| h.motors.as_ref())
                 .map(|motors| Motors { max_c: motors.max_c, hottest: motors.hottest.clone() }),
-            head: state.head.to_vec(),
+            head: model.as_ref().map_or_else(|| state.head.to_vec(), |model| head_angles(&state, model).to_vec()),
             head_joints,
             map_grid: duck.map().and_then(|map| map.grid()).map(|grid| (*grid).clone()),
             hearing: state.hearing.map(|hearing| Hearing {
@@ -513,6 +544,20 @@ impl Observation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_measured_head_wins_over_the_policy_command() {
+        let names: Vec<String> = ["left_hip_pitch", "neck_pitch", "head_pitch", "head_yaw", "head_roll", "mouth"]
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        let joints = [0.1, 1.2, 0.2, -0.3, 0.4, 0.0];
+        assert_eq!(measured_head(&[0.0; 4], &joints, &names), Some([1.2, 0.2, -0.3, 0.4]));
+        // A frame that cannot place all four slots reports none, rather than a mix of the
+        // measurement and a stale command.
+        assert_eq!(measured_head(&[9.0; 4], &joints[..3], &names), None);
+        assert_eq!(measured_head(&[9.0; 4], &joints, &[]), None);
+    }
 
     #[test]
     fn the_frame_is_never_implied() {

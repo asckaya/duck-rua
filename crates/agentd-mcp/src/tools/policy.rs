@@ -70,6 +70,12 @@ impl Tools {
     /// Add a skill, or change one this duck already has.
     pub async fn skill_add(&self, args: SkillAddArgs) -> Output {
         self.warm().await;
+        if args.command.is_some() && !self.duck.speaks().skill_command {
+            return Output::fail(
+                "this duck's daemon has no per-run skill twists: the skill runs its configured \
+                 `command`",
+            );
+        }
         let asked = self.duck.skills_now().await.ok();
         let cached = self.duck.skills_table();
         let known = asked.as_ref().or(cached.as_deref());
@@ -81,7 +87,10 @@ impl Tools {
         let asked = describe(&params);
 
         match self.duck.set_skill(params).await {
-            Err(error) => Output::fail(format!("`{name}` was refused: {error}")),
+            Err(error) => {
+                self.duck.note_skill_command_refusal(&error);
+                Output::fail(format!("`{name}` was refused: {error}"))
+            }
             Ok(result) => match told(result.accepted, result.reason, String::new) {
                 Err(refusal) => Output::fail(refusal),
                 // Read the entry back rather than describe the request: a change may have named

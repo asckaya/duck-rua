@@ -2,15 +2,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use duck_ipc_proto::code;
 use duck_ipc_proto::vetbook::Vetbook;
 use duck_ipc_proto::{
     API_VERSION, AutonomyParams, Call, ChoraleParams, ChoralePieces, ChoraleResult, DoParams, EnableParams,
-    FlashlightParams, HeadParams, HealthResult, HelloParams, IntentResult, LaserTrackParams, LaserTrackResult,
-    LoadPolicyParams, LookParams, LookResult, ModeResult, ModelResult, MouthParams, MoveParams, PadBindingsResult,
-    PoliciesResult, PoseParams, RebootMotorsParams, RobotState, SetModeParams, SkillNameParams, SkillParams,
-    SkillsResult, SoccerParams, SoundParams, SoundTag, SubscribeParams, SubscribeResult, ThereminParams,
+    FlashlightParams, HeadParams, HealthResult, HelloParams, HelloResult, IntentResult, LaserTrackParams,
+    LaserTrackResult, LoadPolicyParams, LookParams, LookResult, ModeResult, ModelResult, MouthParams, MoveParams,
+    PadBindingsResult, PoliciesResult, PoseParams, RebootMotorsParams, RobotState, SetModeParams, SkillNameParams,
+    SkillParams, SkillsResult, SoccerParams, SoundParams, SoundTag, SubscribeParams, SubscribeResult, ThereminParams,
     ThereminResult, VolumeParams, VolumeResult,
 };
+use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
@@ -45,6 +47,36 @@ impl Default for DuckOptions {
         }
     }
 }
+
+/// What this daemon speaks, learnt from its own answers rather than from a version number.
+///
+/// Every params type is `deny_unknown_fields` on the daemon: a member the build does not know
+/// is refused with [`code::INVALID_PARAMS`] naming it, a method it does not have with
+/// [`code::METHOD_NOT_FOUND`]. Both are asked at connect, with calls that cannot move the robot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Speaks {
+    /// The `api_version` the daemon answered `hello` with.
+    pub api: u32,
+    /// `robot.volume` / `robot.setVolume`, api 66.
+    pub volume: bool,
+    /// `robot.do`'s `command` member, api 76.
+    pub do_command: bool,
+    /// `robot.setSkill`'s `command` member, api 77. The one that cannot be probed — the call
+    /// writes a skill — so it starts true and the first refusal teaches it.
+    pub skill_command: bool,
+}
+
+impl Default for Speaks {
+    fn default() -> Self {
+        // A daemon not yet asked is assumed to speak everything: a needless refusal costs a
+        // turn, a missing capability costs the tool.
+        Self { api: 0, volume: true, do_command: true, skill_command: true }
+    }
+}
+
+/// The skill name the probe aims at. It cannot exist, so the only answer it can provoke is the
+/// one being asked for: whether the daemon understands `command` at all.
+const PROBE: &str = "agentd probe";
 
 #[derive(Debug, Clone)]
 pub struct Duck {
@@ -116,6 +148,7 @@ struct Shared {
     pad_seen: Arc<Mutex<Option<Instant>>>,
     pad_live: Arc<AtomicBool>,
     last_frame: Arc<Mutex<Option<Instant>>>,
+    speaks: Arc<Mutex<Speaks>>,
 }
 
 impl Shared {
@@ -124,6 +157,7 @@ impl Shared {
             pad_seen: Arc::new(Mutex::new(None)),
             pad_live: Arc::new(AtomicBool::new(false)),
             last_frame: Arc::new(Mutex::new(None)),
+            speaks: Arc::new(Mutex::new(Speaks::default())),
         }
     }
 }
@@ -139,8 +173,10 @@ where
 {
     let rpc = Arc::new(RpcClient::spawn(stream));
 
-    rpc.call_as::<Value>(Call::Hello(HelloParams { api_version: API_VERSION, client: Some(options.client.clone()) }))
+    let hello: HelloResult = rpc
+        .call_as(Call::Hello(HelloParams { api_version: API_VERSION, client: Some(options.client.clone()) }))
         .await?;
+    *shared.speaks.lock().unwrap() = probe(&rpc, hello.api_version).await;
 
     // The pumps must be listening before the subscribe reply: a daemon may push the first
     // `robot.state` right after answering, and an unread event is a 20 ms wait for the next tick.
@@ -155,6 +191,23 @@ where
             }
         };
     Ok((Link { rpc, stop, tasks }, subscribed))
+}
+
+/// Asks the daemon what it speaks, with two calls that cannot move it.
+async fn probe(rpc: &Arc<RpcClient>, api: u32) -> Speaks {
+    let volume = !matches!(
+        rpc.call_as::<VolumeResult>(Call::RobotVolume).await,
+        Err(IpcError::Refused(ref refusal)) if refusal.code == code::METHOD_NOT_FOUND
+    );
+    // An unknown skill name cannot run, so this asks only whether the daemon understands the
+    // member: a build without it refuses the frame, a build with it the name.
+    let do_command = !matches!(
+        rpc.call_as::<IntentResult>(Call::RobotDo(DoParams { skill: PROBE.to_owned(), command: Some([0.0; 3]) }))
+            .await,
+        Err(IpcError::Refused(ref refusal))
+            if refusal.code == code::INVALID_PARAMS && refusal.message.contains("unknown field `command`")
+    );
+    Speaks { api, volume, do_command, skill_command: true }
 }
 
 fn supervise(inner: std::sync::Weak<Inner>, path: std::path::PathBuf) {
@@ -362,6 +415,19 @@ impl Duck {
 
     pub fn subscribed(&self) -> SubscribeResult {
         self.inner.subscribed.lock().unwrap().clone()
+    }
+
+    /// What the daemon on the other end speaks.
+    pub fn speaks(&self) -> Speaks {
+        *self.inner.shared.speaks.lock().unwrap()
+    }
+
+    /// Teaches [`Speaks::skill_command`] from the one refusal the probe cannot ask for.
+    pub fn note_skill_command_refusal(&self, error: &IpcError) {
+        let IpcError::Refused(refusal) = error else { return };
+        if refusal.code == code::INVALID_PARAMS && refusal.message.contains("unknown field `command`") {
+            self.inner.shared.speaks.lock().unwrap().skill_command = false;
+        }
     }
 
     pub fn state(&self) -> Option<Arc<RobotState>> {

@@ -20,6 +20,14 @@ impl Tools {
                 "command {command:?} is not finite; the three numbers are metres and radians"
             ));
         }
+        let speaks = self.duck.speaks();
+        if args.command.is_some() && !speaks.do_command {
+            return Output::fail(format!(
+                "this duck's daemon (api {}) has no aimed skills: `act` takes the skill name alone. \
+                 Point with `posture` or walk it with `drive` instead.",
+                speaks.api
+            ));
+        }
 
         let aimed = args.command.map(|[x, y, z]| format!(" at {x:+.3}, {y:+.3}, {z:+.3}")).unwrap_or_default();
         match self.duck.do_skill(&args.skill, args.command).await {
@@ -244,6 +252,13 @@ impl Tools {
     /// The speaker level: read it, or set it in percent.
     pub async fn volume(&self, args: VolumeArgs) -> Output {
         self.warm().await;
+        let speaks = self.duck.speaks();
+        if !speaks.volume {
+            return Output::fail(format!(
+                "this duck's daemon (api {}) has no volume control: set the level on the robot itself",
+                speaks.api
+            ));
+        }
         match args.level {
             None => match self.duck.volume().await {
                 Ok(result) => Output::ok(describe_volume(result.volume, result.applies)),
@@ -382,7 +397,7 @@ pub struct VolumeArgs {
 pub struct PostureArgs {
     /// Squat in metres: negative lowers the body, positive lifts it. Omitted leaves it alone.
     pub z: Option<f64>,
-    /// Roll in radians, positive leaning left. Omitted leaves it alone.
+    /// Roll in radians: positive leans right, toward its right hand. Omitted leaves it alone.
     pub roll: Option<f64>,
     /// Pitch in radians, positive leaning further forward. Omitted leaves it alone.
     pub pitch: Option<f64>,

@@ -2,8 +2,6 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::catalog;
-
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How hard the model is asked to think before it answers, in the words the OpenAI-compatible
@@ -189,11 +187,11 @@ impl Llm {
         format!("{} via {}", self.model, self.base_url)
     }
 
-    pub(super) async fn chat(&self, messages: &[Value]) -> Result<Message, ChatError> {
+    pub(super) async fn chat(&self, messages: &[Value], tools: &Value) -> Result<Message, ChatError> {
         let body = ChatBody {
             model: &self.model,
             messages,
-            tools: catalog::openai_tools(),
+            tools,
             tool_choice: "auto",
             temperature: 0.2,
             reasoning_effort: self.reasoning.map(Reasoning::effort),

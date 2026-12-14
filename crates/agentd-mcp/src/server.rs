@@ -10,6 +10,8 @@ use rmcp::transport::stdio;
 use rmcp::{ErrorData, RoleServer, ServiceExt};
 use serde_json::Value;
 
+use agentd_core::duck::Speaks;
+
 use crate::catalog;
 use crate::tools::{Output, Tools};
 use crate::vision::encode;
@@ -110,18 +112,24 @@ pub async fn serve_http_with(
 }
 
 pub fn tools() -> Vec<Tool> {
-    tools_for(&catalog::names(), false)
+    tools_for(&catalog::names(), false, Speaks::default())
 }
 
-fn tools_for(names: &[&'static str], brief: bool) -> Vec<Tool> {
+fn tools_for(names: &[&'static str], brief: bool, speaks: Speaks) -> Vec<Tool> {
     catalog::CATALOG
         .iter()
         .filter(|tool| names.contains(&tool.name))
         .map(|tool| {
-            let schema = match (tool.schema)() {
+            let mut schema = match (tool.schema)() {
                 Value::Object(map) => map,
                 _ => serde_json::Map::new(),
             };
+            if tool.name == "act" && !speaks.do_command {
+                schema.remove("command");
+                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|name| name != "command");
+                }
+            }
             let description = if brief {
                 tool.description.split_once(". ").map_or(tool.description, |(first, _)| first)
             } else {
@@ -144,7 +152,7 @@ impl ServerHandler for AgentdServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(tools_for(&self.enabled, self.brief)))
+        Ok(ListToolsResult::with_all_items(tools_for(&self.enabled, self.brief, self.tools.speaks())))
     }
 
     async fn call_tool(
@@ -185,9 +193,9 @@ mod tests {
     #[test]
     fn a_brief_description_is_shorter_but_still_a_sentence() {
         let length = |tool: &Tool| tool.description.as_deref().map_or(0, str::len);
-        let full: usize = tools_for(&catalog::names(), false).iter().map(length).sum();
-        let brief: usize = tools_for(&catalog::names(), true).iter().map(length).sum();
+        let full: usize = tools_for(&catalog::names(), false, Speaks::default()).iter().map(length).sum();
+        let brief: usize = tools_for(&catalog::names(), true, Speaks::default()).iter().map(length).sum();
         assert!(brief < full / 2, "brief {brief} vs full {full}");
-        assert!(tools_for(&catalog::names(), true).iter().all(|tool| length(tool) > 0));
+        assert!(tools_for(&catalog::names(), true, Speaks::default()).iter().all(|tool| length(tool) > 0));
     }
 }

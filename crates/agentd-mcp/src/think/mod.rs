@@ -29,6 +29,8 @@ pub struct Brain {
     history: Vec<Value>,
     /// `Some(false)` once this session has been told the model cannot see. `None` is untried.
     vision: Option<bool>,
+    /// The tools as this daemon can actually take them: a member it refuses is absent here.
+    schema: Value,
 }
 
 impl std::fmt::Debug for Brain {
@@ -42,13 +44,14 @@ impl Brain {
         let mut history = vec![json!({ "role": "system", "content": preamble() })];
         history.shrink_to_fit();
         let vision = llm.vision();
-        Self { llm, tools, history, vision }
+        let schema = catalog::openai_tools(tools.speaks());
+        Self { llm, tools, history, vision, schema }
     }
 
     /// One round trip, with the retry a text-only model costs: the pictures leave the history, the
     /// model is remembered as blind for the session, and the person is told why.
     async fn chat<F: FnMut(Event)>(&mut self, emit: &mut F) -> Result<Message, String> {
-        let error = match self.llm.chat(&self.history).await {
+        let error = match self.llm.chat(&self.history, &self.schema).await {
             Ok(message) => return Ok(message),
             Err(error) => error,
         };
@@ -62,7 +65,7 @@ impl Brain {
              failed attempt next time.",
             self.llm.model
         )));
-        self.llm.chat(&self.history).await.map_err(|error| error.said)
+        self.llm.chat(&self.history, &self.schema).await.map_err(|error| error.said)
     }
 
     pub fn describe(&self) -> String {

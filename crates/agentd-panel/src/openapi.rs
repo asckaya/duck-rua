@@ -11,7 +11,8 @@ const ENDPOINTS: &[Endpoint] = &[
         "get",
         "/api/status",
         "application/json",
-        "Which pieces are configured, the model in use, and the tool names",
+        "Which pieces are configured, the model in use, the tool names, and what the daemon on the other \
+         end speaks",
         None,
     ),
     (
@@ -257,7 +258,7 @@ pub fn document() -> Value {
             .insert(method.to_owned(), operation);
     }
 
-    let tools: Vec<Value> = agentd_mcp::catalog::openai_tools()
+    let tools: Vec<Value> = agentd_mcp::catalog::openai_tools(agentd_core::duck::Speaks::default())
         .as_array()
         .expect("the catalog is an array")
         .iter()

@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agentd_core::Tof;
+use agentd_core::duck::Speaks;
 use agentd_core::motion::Report;
 use agentd_core::{Duck, Stop, Voice};
 use duck_ipc_proto::SoundTag;
@@ -62,6 +63,11 @@ impl Tools {
             tof,
             places: std::sync::RwLock::new(None),
         }
+    }
+
+    /// What the connected daemon speaks, as learnt from its own answers.
+    pub fn speaks(&self) -> Speaks {
+        self.duck.speaks()
     }
 
     /// Keep this process's places somewhere else.

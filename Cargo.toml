@@ -71,7 +71,13 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = { version = "0.7.20", features = ["codec"] }
 tracing = "0.1.44"
 toml = "1.2.3"
-tracing-subscriber = { version = "0.3.23", features = ["fmt", "registry", "json", "time", "env-filter"] }
+tracing-subscriber = { version = "0.3.23", features = [
+    "fmt",
+    "registry",
+    "json",
+    "time",
+    "env-filter",
+] }
 
 [workspace.dependencies.agentd-test-support]
 path = "crates/agentd-test-support"

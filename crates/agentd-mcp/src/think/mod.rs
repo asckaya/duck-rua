@@ -81,13 +81,7 @@ impl Brain {
     }
 
     pub async fn ask_with<F: FnMut(Event)>(&mut self, utterance: &str, mut emit: F) {
-        if let Some(language) = language_hint(utterance) {
-            self.history.push(json!({
-                "role": "system",
-                "content": format!("That last message was {language}. Answer in {language}."),
-            }));
-        }
-        self.history.push(json!({ "role": "user", "content": utterance }));
+        self.history.push(user_message(utterance));
         let mut nudged = false;
 
         for _ in 0..MAX_STEPS {
@@ -248,6 +242,14 @@ fn pictures_message(pictures: &[Picture]) -> Value {
     json!({ "role": "user", "content": parts })
 }
 
+fn user_message(utterance: &str) -> Value {
+    let content = match language_hint(utterance) {
+        Some(language) => format!("{utterance}\n\n(That message was {language}. Answer in {language}.)"),
+        None => utterance.to_owned(),
+    };
+    json!({ "role": "user", "content": content })
+}
+
 fn language_hint(utterance: &str) -> Option<&'static str> {
     let han = utterance.chars().any(|c| matches!(c, '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}'));
     han.then_some("Chinese")
@@ -270,6 +272,18 @@ mod tests {
         assert_eq!(language_hint("go forward half a metre"), None);
         assert_eq!(language_hint("turn around and face me"), None);
         assert_eq!(language_hint("what can you see?"), None);
+    }
+
+    #[test]
+    fn a_language_hint_stays_in_the_user_message() {
+        let message = user_message("往前走半米");
+        assert_eq!(message["role"], json!("user"));
+        let content = message["content"].as_str().expect("text content");
+        assert!(content.starts_with("往前走半米"), "{message}");
+        assert!(content.contains("Answer in Chinese"), "{message}");
+
+        let plain = user_message("walk half a metre");
+        assert_eq!(plain["content"], json!("walk half a metre"));
     }
 
     #[test]

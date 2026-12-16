@@ -17,4 +17,4 @@ just arm                                    # aarch64 musl static binary
 - `crates/agentd-test-support`, `puppet`, `rua-native`, `xtask`; `web/`, `sim/`, `vendor/microduck*`.
 ## Docs
 [Architecture](docs/architecture.md) · [Contracts](docs/contracts.md) · [Tools](docs/tools.md) · [Panel](docs/panel.md) · [Voice](docs/voice.md) · [Wake](docs/wake.md) · [Deploy](docs/deploy.md) · [Simulator](docs/simulator.md) · [Clients](docs/clients.md) · [Interface](docs/interface.md)
-[Contributing](CONTRIBUTING.md) · [web notes](web/README.md) · [sim notes](sim/README.md) · [rua_env](python/rua_env/README.md) · [Licence](NOTICE.md). Apache-2.0; robot description CC-BY-NC-SA-4.0.
+[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [web notes](web/README.md) · [sim notes](sim/README.md) · [rua_env](python/rua_env/README.md) · [Licence](NOTICE.md). Apache-2.0; robot description CC-BY-NC-SA-4.0.

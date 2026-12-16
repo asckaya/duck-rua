@@ -88,11 +88,21 @@ jobs:
     needs: [binaries, wheels]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v8.0.2
         with:
           path: dist
           merge-multiple: true
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$tag]" '
+            index($0, heading) == 1 { keep=1; next }
+            /^## \[/ { keep=0 }
+            keep { print }
+          ' CHANGELOG.md > RELEASE_NOTES.md
+          test -s RELEASE_NOTES.md
       - uses: softprops/action-gh-release@v3.0.6
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md

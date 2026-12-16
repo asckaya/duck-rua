@@ -97,20 +97,13 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            A patch on the 0.2.0 line: the panel's still frame answers, and the duck can be stood up
-            from the panel.
+            0.3.0: personality files, structured logging, runtime cleanup and hot-path improvements.
 
-            `/api/frame` gave 503 on every request against a real robot: the panel waited
-            `FRAME_GAP * 3` (330 ms) for a picture, and `mediad` takes about 0.43 s to produce a
-            1280×720 PNG on the Zero 3W. A still frame now waits up to three seconds, so the
-            camera's own pace is what bounds it rather than an unrelated gap constant.
-
-            The hands panel gains a **stand up** button that calls `settle wake` — enable, power to
-            home, end the seat — which is the documented answer to "the policy is not driving".
-
-            - `agentd` and `puppet` for Linux x86_64 (glibc and static musl), Linux aarch64 (static
-              musl), and macOS arm64.
-            - `rua_env` wheels use the CPython 3.12 stable ABI (works on 3.12 and later), for Linux
-              x86_64/aarch64 and macOS arm64.
-            - The Linux x86_64 glibc wheel is the one for CUDA training hosts; musl binaries also
-              run on glibc.
+            - Optional `SOUL.md` next to the configuration shapes the system prompt.
+            - `max_steps` is configurable; the panel prefers WebRTC for the head camera.
+            - Structured logging with filter control, optional `--log-file`, and text/JSON output.
+            - Removed legacy daemon capability probing and unnecessary fallbacks.
+            - Faster depth projection, single-write IPC, shared observation grids, and TTS client reuse.
+            - Docs and comments condensed; contracts remain in source.
+            - `agentd` and `puppet` for Linux x86_64 (glibc/static musl), Linux aarch64 (static musl), and macOS arm64.
+            - `rua_env` wheels use the CPython 3.12 stable ABI for Linux x86_64/aarch64 and macOS arm64.

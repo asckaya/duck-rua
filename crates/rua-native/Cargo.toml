@@ -1,7 +1,7 @@
 [package]
 name = "rua-native"
 description = "The in-process backend for rua_env: the fake duck and the tools, without a process"
-version = "0.2.5"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"

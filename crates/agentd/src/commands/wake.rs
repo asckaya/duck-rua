@@ -688,6 +688,7 @@ pub(crate) async fn listen(
     let llm = agentd_mcp::think::Llm::from_config(&config, None, None)
         .map_err(|error| anyhow::anyhow!("{error}"))?
         .ok_or_else(|| anyhow::anyhow!("no model: set [llm] base and model"))?;
+    let soul = agentd_config::load_soul(file).map_err(|error| anyhow::anyhow!(error))?;
 
     match &panel {
         Some(url) => println!(
@@ -711,7 +712,7 @@ pub(crate) async fn listen(
         agentd_panel::camera_from(&config.camera),
         agentd_core::Tof::open(tof),
     ));
-    let mut brain = agentd_mcp::think::Brain::new(llm, tools);
+    let mut brain = agentd_mcp::think::Brain::new(llm, tools, soul.as_deref());
     report.tell(serde_json::json!({ "kind": "closed", "why": "a new turn started" })).await;
 
     let once = once || recording.is_some();

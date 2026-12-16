@@ -175,11 +175,8 @@ async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
     let second = &asked[1]["messages"];
     let messages = second.as_array().expect("a message list");
     assert!(
-        messages.iter().any(|message| {
-            message["role"] == json!("user")
-                && message["content"].as_str().is_some_and(|text| text.starts_with("你在哪"))
-        }),
-        "the question should still be in the transcript: {second}"
+        messages.iter().any(|message| { message["role"] == json!("user") && message["content"] == json!("你在哪") }),
+        "the question should still be in the transcript, exactly as spoken: {second}"
     );
     let echoed = messages
         .iter()
@@ -192,6 +189,29 @@ async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
         tool["content"].as_str().is_some_and(|text| text.contains("odom")),
         "the model should be given the tool's own words: {tool}"
     );
+}
+
+#[tokio::test]
+async fn a_soul_file_next_to_the_config_reaches_the_system_prompt() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default()).await.expect("fake robotd");
+
+    let mock = Mock::start(vec![says("Ahoy.")]).await;
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(&config, format!("[llm]\nbase = \"{}\"\nmodel = \"mock\"\n", mock.base)).expect("write config");
+    std::fs::write(dir.path().join("SOUL.md"), "Speak like a tired sea captain.").expect("write soul");
+
+    let (ok, stdout, stderr) = think(&socket, &config, "在吗").await;
+    assert!(ok, "think failed: {stderr}");
+    assert!(stdout.contains("Ahoy."), "{stdout}");
+
+    let asked = mock.asked();
+    let system = asked[0]["messages"][0].clone();
+    assert_eq!(system["role"], json!("system"));
+    let prompt = system["content"].as_str().expect("text system prompt");
+    assert!(prompt.contains("SOUL.md"), "{prompt}");
+    assert!(prompt.contains("Speak like a tired sea captain."), "{prompt}");
 }
 
 #[tokio::test]

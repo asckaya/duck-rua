@@ -22,6 +22,22 @@ cargo xtask deploy --dry-run
 
 Undo: `rm -rf ~/agentd ~/.config/agentd`.
 
+## Personality
+
+Put an optional `SOUL.md` next to the active `agentd.toml` — by default
+`~/.config/agentd/SOUL.md`. agentd reads it at startup and appends it to the model's system prompt
+as the duck's voice, tone, and style. Missing or blank is fine and uses the default prompt; the
+base robot rules still take precedence. The file is trimmed and capped at 20,000 characters;
+restart agentd after changing it.
+
+```md
+# SOUL.md - Who You Are
+
+- Skip filler and get to the point.
+- Have opinions; say when an idea is bad.
+- Be concise unless depth is actually useful.
+```
+
 ## Cross-compile
 
 ```sh

@@ -11,6 +11,12 @@ pub const DEFAULT_VIEW_WIDTH: u32 = 480;
 /// How many model-tool round trips one turn may take before the agent stops.
 pub const DEFAULT_MAX_STEPS: usize = 200;
 
+/// The optional personality file beside the active config.
+pub const SOUL_FILE: &str = "SOUL.md";
+
+/// Maximum characters of `SOUL.md` that enter the system prompt.
+pub const SOUL_MAX_CHARS: usize = 20_000;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -279,6 +285,32 @@ impl Config {
     }
 }
 
+/// `SOUL.md` lives in the same directory as the config file being used.
+pub fn soul_path(config: &Path) -> PathBuf {
+    config.with_file_name(SOUL_FILE)
+}
+
+/// Reads the optional personality note beside `config`. Missing or blank is `None`; an oversized
+/// file is cut at a character boundary with a visible note rather than breaking the prompt.
+pub fn load_soul(config: &Path) -> Result<Option<String>, String> {
+    let path = soul_path(config);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.chars().count() <= SOUL_MAX_CHARS {
+        return Ok(Some(text.to_owned()));
+    }
+    let mut cut: String = text.chars().take(SOUL_MAX_CHARS).collect();
+    cut.push_str(&format!("\n\n[SOUL.md was cut at {SOUL_MAX_CHARS} characters.]"));
+    Ok(Some(cut))
+}
+
 pub fn store_path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -394,6 +426,39 @@ mod tests {
         assert!(!shown.contains("sk-tts-secret"), "{shown}");
         assert_eq!(config.redacted()["asr"]["key_set"], serde_json::json!(true));
         assert_eq!(config.redacted()["tts"]["voice"], serde_json::json!("zf_xiaoxiao"));
+    }
+
+    #[test]
+    fn soul_lives_next_to_the_config() {
+        assert_eq!(
+            soul_path(Path::new("/home/duck/.config/agentd/agentd.toml")),
+            Path::new("/home/duck/.config/agentd/SOUL.md")
+        );
+    }
+
+    #[test]
+    fn a_missing_or_blank_soul_is_no_personality() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path().join("agentd.toml");
+        assert_eq!(load_soul(&config), Ok(None));
+
+        std::fs::write(soul_path(&config), "  \n\t\n").expect("write");
+        assert_eq!(load_soul(&config), Ok(None));
+    }
+
+    #[test]
+    fn a_soul_is_read_trimmed_and_bounded() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path().join("agentd.toml");
+
+        std::fs::write(soul_path(&config), "  Be blunt and a little funny.  \n").expect("write");
+        assert_eq!(load_soul(&config), Ok(Some("Be blunt and a little funny.".into())));
+
+        let long = "鸭".repeat(SOUL_MAX_CHARS + 5);
+        std::fs::write(soul_path(&config), long).expect("write");
+        let soul = load_soul(&config).expect("load").expect("a soul");
+        assert_eq!(soul.chars().filter(|c| *c == '鸭').count(), SOUL_MAX_CHARS);
+        assert!(soul.contains(&format!("cut at {SOUL_MAX_CHARS} characters")), "{soul}");
     }
 
     #[test]

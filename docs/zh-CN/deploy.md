@@ -13,6 +13,21 @@ cargo xtask deploy --dry-run
 
 撤销：`rm -rf ~/agentd ~/.config/agentd`。
 
+## 个性
+
+在正在使用的 `agentd.toml` 同目录放一个可选的 `SOUL.md`（默认
+`~/.config/agentd/SOUL.md`）。agentd 启动时读取它，并追加到模型的 system prompt 里，用来定义
+说话的语气、风格和性格。文件不存在或为空就使用默认 prompt；基础机器人规则仍然优先。内容会去掉
+首尾空白并限制在 20,000 字符以内，修改后需要重启 agentd。
+
+```md
+# SOUL.md - Who You Are
+
+- 跳过客套话，直接说重点。
+- 有自己的观点；觉得不对就直说。
+- 除非确实需要展开，否则保持简短。
+```
+
 ## 交叉编译
 
 ```sh

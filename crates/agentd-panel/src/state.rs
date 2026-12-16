@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
@@ -31,22 +31,25 @@ impl Panel {
     pub(crate) fn new(tools: Arc<Tools>, config: Config, path: PathBuf) -> Self {
         let camera = camera_from(&config.camera).map(Feed::head);
         let view = view_from(&config.view).map(Feed::sim);
-        let (brain, note) = model(&config, &tools);
+        let (brain, note) = model(&config, &tools, &path);
         tools.set_voice(agentd_mcp::speech::from_config(&config));
         let shared = Shared { config, path, camera, view, brain, note };
         Self { tools, shared: Arc::new(RwLock::new(shared)), audio: Arc::new(Audio::new()) }
     }
 }
 
-fn model(config: &Config, tools: &Arc<Tools>) -> (Option<Arc<Mutex<Brain>>>, String) {
-    match Llm::from_config(config, None, None) {
-        Ok(Some(llm)) => {
-            let note = llm.describe();
-            (Some(Arc::new(Mutex::new(Brain::new(llm, Arc::clone(tools))))), note)
-        }
-        Ok(None) => (None, "no model configured".to_owned()),
-        Err(error) => (None, error),
-    }
+fn model(config: &Config, tools: &Arc<Tools>, path: &Path) -> (Option<Arc<Mutex<Brain>>>, String) {
+    let llm = match Llm::from_config(config, None, None) {
+        Ok(Some(llm)) => llm,
+        Ok(None) => return (None, "no model configured".to_owned()),
+        Err(error) => return (None, error),
+    };
+    let soul = match agentd_config::load_soul(path) {
+        Ok(soul) => soul,
+        Err(error) => return (None, error),
+    };
+    let note = llm.describe();
+    (Some(Arc::new(Mutex::new(Brain::new(llm, Arc::clone(tools), soul.as_deref())))), note)
 }
 
 impl Shared {
@@ -54,7 +57,7 @@ impl Shared {
     pub(crate) fn apply_config(&mut self, config: Config, tools: &Arc<Tools>) -> bool {
         let changed_model = config.llm != self.config.llm;
         if changed_model {
-            (self.brain, self.note) = model(&config, tools);
+            (self.brain, self.note) = model(&config, tools, &self.path);
         }
         if config.camera != self.config.camera {
             let camera = camera_from(&config.camera);

@@ -38,8 +38,8 @@ impl std::fmt::Debug for Brain {
 }
 
 impl Brain {
-    pub fn new(llm: Llm, tools: Arc<Tools>) -> Self {
-        let mut history = vec![json!({ "role": "system", "content": preamble() })];
+    pub fn new(llm: Llm, tools: Arc<Tools>, soul: Option<&str>) -> Self {
+        let mut history = vec![json!({ "role": "system", "content": preamble(soul) })];
         history.shrink_to_fit();
         let vision = llm.vision();
         let schema = catalog::openai_tools(tools.speaks());
@@ -79,7 +79,7 @@ impl Brain {
     }
 
     pub async fn ask_with<F: FnMut(Event)>(&mut self, utterance: &str, mut emit: F) {
-        self.history.push(user_message(utterance));
+        self.history.push(json!({ "role": "user", "content": utterance }));
         let mut nudged = false;
 
         for _ in 0..self.llm.max_steps() {
@@ -170,45 +170,35 @@ impl Brain {
     }
 }
 
-fn preamble() -> String {
-    format!(
-        "You are the brain of a small four-legged robot duck. A person talks to you; you turn \
-         what they said into one or two of the tools below, then answer them in the language \
-         they used.\n\
+fn preamble(soul: Option<&str>) -> String {
+    let mut text = "You are the brain of a small four-legged robot duck. A person talks to you; use \
+         the tools when needed, then answer briefly.\n\
          \n\
-         How this robot works, and what it means for you:\n\
-         - Motion tools are asynchronous: `goto`, `step`, `drive` and `scan` answer with a job id \
-           immediately, then `wait` on that id gives the sentence with the numbers. The motion \
-           runs while you can still talk about it, so start it, say what you are doing, and wait.
-         - Every motion ends by itself — a destination, a duration, or a refusal. Nothing \
-           keeps moving after you stop asking, so there is no such thing as forgetting to stop. \
-           `cancel` ends a job early; `stop` ends everything and needs no job id.\n\
-         - Each result says why it failed. Read that sentence; it usually names the fix. Do not \
-           retry an identical call that just failed.\n\
-         - `observe` is cheap and never moves the robot. Call it before acting when you have \
-           not looked recently, and after anything that surprised you.\n\
-         - Coordinates are metres in the odometry frame: origin where the duck woke up, x \
-           forward along its heading at power-on, y to its left, yaw in radians turning left. \
-           It drifts; it is consistent within a session, not across a power cycle.\n\
-         - Skill names come from the duck, not from you. `observe` lists them. A name that is \
-           not on that list will be refused.\n\
-         - A tool can hand back pictures: `see` and `scan` do. They arrive in one message right \
-           after the results, as images. They are what those tools saw, not something the person \
-           sent, so look at them and carry on. A tool with no picture says why in its result.\n\
-         - If the person is only chatting, just answer. Not every sentence wants a tool call.\n\
-         - Your answer is spoken out loud by a voice, so keep it to a sentence or two. No \
-           markdown, no lists, no coordinates unless someone asked for them: \"I walked half a \
-           metre and the way ahead is clear\" is a good answer, \"ended at x=0.25, y=-0.54\" is \
-           not.\n\
-         - Answer in the language you were spoken to in. A Chinese question gets a Chinese \
-           answer even though these instructions are English.\n\
-         \n\
-         One motion at a time. Start it, `wait` for it, then look again before deciding the next \
-         action — a plan made from a stale pose walks into walls.\n\
-         \n\
-         The tools: {}.",
-        catalog::names().join(", ")
-    )
+         - Motion tools (`goto`, `step`, `drive`, `scan`) return a job id immediately; `wait` \
+           gives the result. Start one motion, say what you are doing, wait, then observe before \
+           deciding the next action. `cancel` ends a job early; `stop` stops everything.\n\
+         - If a tool fails, read its result: it says why. Do not retry the same call unchanged.\n\
+         - `observe` is cheap and never moves the robot. Use it before acting when you have not \
+           looked recently, and after anything surprising. Skill names come from `observe`; do not \
+           invent them.\n\
+         - Coordinates are metres in the odometry frame: origin where the duck woke up, x forward, \
+           y left, yaw counter-clockwise. It drifts slowly, but is consistent within a session.\n\
+         - `see` and `scan` return pictures as images in the message after their results. They are \
+           what the tools saw, not something the person sent.\n\
+         - If the person is just chatting, answer without calling a tool.\n\
+         - Answers are spoken aloud: keep them to a sentence or two, with no markdown, lists, or \
+           raw coordinates unless asked.\n\
+         - Reply in the language the person used, even though these instructions are in English."
+        .to_owned();
+    if let Some(soul) = soul.map(str::trim).filter(|soul| !soul.is_empty()) {
+        text.push_str("\n\n## Personality — SOUL.md\n\n");
+        text.push_str(
+            "The person wrote this file to shape your voice, tone, and style. Let it guide how \
+             you answer; the robot rules above still come first.\n\n",
+        );
+        text.push_str(soul);
+    }
+    text
 }
 
 /// The pictures a turn's tools handed back, as one message the model can see them in.
@@ -240,49 +230,9 @@ fn pictures_message(pictures: &[Picture]) -> Value {
     json!({ "role": "user", "content": parts })
 }
 
-fn user_message(utterance: &str) -> Value {
-    let content = match language_hint(utterance) {
-        Some(language) => format!("{utterance}\n\n(That message was {language}. Answer in {language}.)"),
-        None => utterance.to_owned(),
-    };
-    json!({ "role": "user", "content": content })
-}
-
-fn language_hint(utterance: &str) -> Option<&'static str> {
-    let han = utterance.chars().any(|c| matches!(c, '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}'));
-    han.then_some("Chinese")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_chinese_message_asks_for_a_chinese_answer() {
-        assert_eq!(language_hint("往前走半米"), Some("Chinese"));
-        assert_eq!(language_hint("walk half a metre"), None);
-        assert_eq!(language_hint("0.5 m"), None);
-        assert_eq!(language_hint("走 0.5 m"), Some("Chinese"));
-    }
-
-    #[test]
-    fn an_english_message_asks_for_nothing() {
-        assert_eq!(language_hint("go forward half a metre"), None);
-        assert_eq!(language_hint("turn around and face me"), None);
-        assert_eq!(language_hint("what can you see?"), None);
-    }
-
-    #[test]
-    fn a_language_hint_stays_in_the_user_message() {
-        let message = user_message("往前走半米");
-        assert_eq!(message["role"], json!("user"));
-        let content = message["content"].as_str().expect("text content");
-        assert!(content.starts_with("往前走半米"), "{message}");
-        assert!(content.contains("Answer in Chinese"), "{message}");
-
-        let plain = user_message("walk half a metre");
-        assert_eq!(plain["content"], json!("walk half a metre"));
-    }
 
     #[test]
     fn pictures_reach_the_model_as_images_not_a_count() {
@@ -300,24 +250,26 @@ mod tests {
     }
 
     #[test]
-    fn the_preamble_names_every_tool() {
-        let text = preamble();
-        for name in catalog::names() {
-            assert!(text.contains(name), "the model is never told about `{name}`");
-        }
-    }
-
-    #[test]
     fn the_preamble_says_the_answer_is_spoken_and_in_their_language() {
-        let text = preamble();
+        let text = preamble(None);
         assert!(
-            text.contains("spoken out loud"),
+            text.contains("spoken aloud"),
             "a model that does not know it is being spoken to writes a report with coordinates \
              in it, and the duck reads the coordinates out"
         );
         assert!(
-            text.contains("language you were spoken to in"),
+            text.contains("language the person used"),
             "the instructions are English, so English instructions are what comes back"
         );
+    }
+
+    #[test]
+    fn a_soul_file_is_part_of_the_system_prompt() {
+        assert!(!preamble(None).contains("SOUL.md"));
+        assert!(!preamble(Some("   ")).contains("SOUL.md"));
+
+        let text = preamble(Some("  Be blunt and a little funny.  "));
+        assert!(text.contains("## Personality — SOUL.md"), "{text}");
+        assert!(text.ends_with("Be blunt and a little funny."), "{text}");
     }
 }

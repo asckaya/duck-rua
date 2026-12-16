@@ -25,6 +25,7 @@ pub(crate) async fn think(
             )
         })?;
     println!("thinking with {}", llm.describe());
+    let soul = agentd_config::load_soul(file).map_err(|error| anyhow::anyhow!(error))?;
 
     let duck = connect(socket, tof, map).await?;
     wait_for_first_frame(&duck).await?;
@@ -35,7 +36,7 @@ pub(crate) async fn think(
         agentd_core::Tof::open(tof),
     ));
 
-    let mut brain = agentd_mcp::think::Brain::new(llm, tools);
+    let mut brain = agentd_mcp::think::Brain::new(llm, tools, soul.as_deref());
     brain.ask_with(goal, |event| println!("{}", agentd_mcp::think::render(&event))).await;
     Ok(ExitCode::SUCCESS)
 }

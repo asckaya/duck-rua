@@ -1,13 +1,8 @@
-use agentd_core::motion;
-
 use super::{CancelArgs, Output, Tools, WaitArgs};
 use crate::jobs::{JobState, Waited};
-
-/// How long `wait` holds on for when the caller did not say.
+use agentd_core::motion;
 pub(crate) const WAIT_DEFAULT_S: f64 = 300.0;
-
 impl Tools {
-    /// Collect a finished motion, or say that it is still working.
     pub async fn wait(&self, args: WaitArgs) -> Output {
         let budget = motion::budget(args.timeout_s.unwrap_or(20.0));
         let seconds = budget.as_secs_f64();
@@ -24,7 +19,7 @@ impl Tools {
             },
             Waited::Pending(status) => match status.state {
                 JobState::Queued => Output::ok(format!(
-                    "job {} is queued: another motion has the wheels. it has waited {:.1} s",
+                    "job {} is queued: another motion has the wheels. waited {:.1} s",
                     status.id,
                     status.elapsed_ms as f64 / 1000.0
                 )),
@@ -35,10 +30,7 @@ impl Tools {
                 )),
             },
             Waited::Missing => match args.job {
-                Some(job) => Output::fail(format!(
-                    "no job {job} on this duck: it remembers the last few, and ids that were \
-                     pruned or never existed are not coming back"
-                )),
+                Some(job) => Output::fail(format!("no job {job} on this duck: it remembers the last few")),
                 None => Output::ok("no jobs at all: nothing has been started this session"),
             },
             Waited::Nothing => match args.job {
@@ -47,8 +39,6 @@ impl Tools {
             },
         }
     }
-
-    /// Cancel a motion. `cancel` with no job cancels every one and stops the duck.
     pub async fn cancel(&self, args: CancelArgs) -> Output {
         let what = match args.job {
             Some(job) => format!("job {job}"),
@@ -63,11 +53,6 @@ impl Tools {
             Err(error) => Output::fail(format!("cancelled {what}, but the stop failed: {error}")),
         }
     }
-
-    /// Stop now. Deliberately not behind the agent loop: the one verb that must never wait.
-    ///
-    /// Cancels every job first, so a motion that is mid-tick cannot re-assert its twist after the
-    /// stop: the lease is cancelled, the stop is sent, and both are true before this returns.
     pub async fn stop(&self) -> Output {
         self.jobs.cancel(None).await;
         match self.duck.stop() {

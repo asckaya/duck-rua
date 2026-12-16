@@ -1,41 +1,30 @@
+use crate::voice::{AudioFormat, StreamMeta, Tts, VoiceError};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
-
 use tokio::io::AsyncWriteExt;
-
-use crate::voice::{AudioFormat, StreamMeta, Tts, VoiceError};
-
 const PATIENCE: Duration = Duration::from_secs(120);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spoken {
     pub bytes: usize,
     pub took: Duration,
 }
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Speaker {
     words: Vec<String>,
 }
-
 impl Speaker {
     pub fn new(template: &str) -> Self {
-        let words: Vec<String> = template.split_whitespace().map(std::string::ToString::to_string).collect();
-        Self { words }
+        Self { words: template.split_whitespace().map(str::to_owned).collect() }
     }
-
     pub fn none() -> Self {
         Self { words: Vec::new() }
     }
-
     pub fn is_set(&self) -> bool {
         !self.words.is_empty()
     }
-
     pub fn describe(&self) -> Option<String> {
         self.is_set().then(|| self.words.join(" "))
     }
-
     pub fn argv(&self, meta: StreamMeta) -> Vec<String> {
         self.words
             .iter()
@@ -45,7 +34,6 @@ impl Speaker {
             })
             .collect()
     }
-
     pub async fn say(&self, tts: &dyn Tts, text: String) -> Result<Spoken, VoiceError> {
         if !self.is_set() {
             return Err(VoiceError::Unavailable("speaker"));
@@ -61,7 +49,6 @@ impl Speaker {
                 meta.format.mime()
             )));
         }
-
         let argv = self.argv(meta);
         let mut child = tokio::process::Command::new(&argv[0])
             .args(&argv[1..])
@@ -70,8 +57,7 @@ impl Speaker {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|error| VoiceError::Backend(format!("{} could not start: {error}", argv[0])))?;
-
+            .map_err(|e| VoiceError::Backend(format!("{} could not start: {e}", argv[0])))?;
         let mut stdin = child.stdin.take().ok_or_else(|| VoiceError::Backend("the player has no stdin".to_owned()))?;
         let complaints = child.stderr.take().map(|mut stderr| {
             tokio::spawn(async move {
@@ -81,10 +67,7 @@ impl Speaker {
                 said
             })
         });
-
-        let started = Instant::now();
-        let mut bytes = 0usize;
-        let mut wrote = Ok(());
+        let (started, mut bytes, mut wrote) = (Instant::now(), 0usize, Ok(()));
         while let Some(chunk) = stream.chunks.recv().await {
             match chunk {
                 Ok(samples) => {
@@ -127,31 +110,25 @@ impl Speaker {
         }
     }
 }
-
 fn tail(said: &str) -> String {
-    let line = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let line = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
     if line.is_empty() { String::new() } else { format!(": {}", line.trim()) }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::voice::{Clip, ClipStream, Transcript};
-
     struct Fixed {
         meta: StreamMeta,
         chunks: Vec<&'static [u8]>,
     }
-
     impl Tts for Fixed {
         fn name(&self) -> &'static str {
             "fixed"
         }
-
         fn speak(&self, _text: String) -> crate::voice::BoxFuture<'_, Result<Clip, VoiceError>> {
             Box::pin(async { Err(VoiceError::Unavailable("buffered")) })
         }
-
         fn speak_stream(&self, _text: String) -> crate::voice::BoxFuture<'_, Result<ClipStream, VoiceError>> {
             let meta = self.meta;
             let chunks = self.chunks.clone();
@@ -168,11 +145,9 @@ mod tests {
             })
         }
     }
-
     fn pcm(rate: u32, channels: u8) -> StreamMeta {
         StreamMeta { format: AudioFormat::Pcm16, sample_rate_hz: rate, channels }
     }
-
     #[test]
     fn the_rate_and_the_channels_reach_the_command() {
         let speaker = Speaker::new("aplay -q -D duck_playback -t raw -f S16_LE -r {rate} -c {channels}");
@@ -180,7 +155,6 @@ mod tests {
         assert_eq!(args(&argv), "aplay -q -D duck_playback -t raw -f S16_LE -r 24000 -c 1");
         assert_eq!(args(&speaker.argv(pcm(48_000, 2))), "aplay -q -D duck_playback -t raw -f S16_LE -r 48000 -c 2");
     }
-
     #[test]
     fn an_empty_command_is_no_speaker_at_all() {
         let speaker = Speaker::new("   ");
@@ -188,20 +162,17 @@ mod tests {
         assert_eq!(speaker.describe(), None);
         assert_eq!(args(&speaker.argv(pcm(24_000, 1))), "");
     }
-
     #[tokio::test]
     async fn the_samples_are_what_the_player_reads() {
         let path = std::env::temp_dir().join(format!("agentd-speaker-{}.pcm", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let speaker = Speaker::new(&format!("tee {}", path.display()));
         let tts = Fixed { meta: pcm(24_000, 1), chunks: vec![&[1, 2, 3, 4], &[5, 6]] };
-
         let spoken = speaker.say(&tts, "hello".to_owned()).await.expect("said");
         assert_eq!(spoken.bytes, 6);
         assert_eq!(std::fs::read(&path).expect("file"), vec![1, 2, 3, 4, 5, 6]);
         let _ = std::fs::remove_file(&path);
     }
-
     #[tokio::test]
     async fn a_container_the_player_cannot_read_is_refused() {
         let speaker = Speaker::new("tee /dev/null");
@@ -214,7 +185,6 @@ mod tests {
             other => panic!("expected a refusal, got {other:?}"),
         }
     }
-
     #[tokio::test]
     async fn a_player_that_refuses_says_why() {
         let speaker = Speaker::new("false");
@@ -227,7 +197,6 @@ mod tests {
             Ok(spoken) => panic!("expected a failure, got {spoken:?}"),
         }
     }
-
     #[tokio::test]
     async fn no_command_is_an_error_a_caller_can_read() {
         let tts = Fixed { meta: pcm(24_000, 1), chunks: vec![] };
@@ -236,11 +205,9 @@ mod tests {
             other => panic!("expected `speaker` to be missing, got {other:?}"),
         }
     }
-
     fn args(words: &[String]) -> String {
         words.join(" ")
     }
-
     #[test]
     fn the_fake_is_a_backend() {
         let tts: Box<dyn Tts> = Box::new(Fixed { meta: pcm(24_000, 1), chunks: vec![] });

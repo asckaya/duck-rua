@@ -1,7 +1,3 @@
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use agentd_core::voice::Voice;
 use agentd_core::{DuckOptions, Map, Tof};
 use agentd_mcp::catalog;
@@ -11,9 +7,10 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3_async_runtimes::tokio::future_into_py;
 use serde_json::{Value, json};
-
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT: AtomicU64 = AtomicU64::new(0);
-
 #[pyclass]
 struct Native {
     tools: Option<Arc<Tools>>,
@@ -23,7 +20,6 @@ struct Native {
     mapd: MapControl,
     dir: PathBuf,
 }
-
 #[pymethods]
 impl Native {
     #[new]
@@ -40,8 +36,6 @@ impl Native {
         fallen: bool,
     ) -> PyResult<Self> {
         let enabled = catalog::select(tools).map_err(PyValueError::new_err)?;
-        // A unix socket path is capped at ~100 bytes, and a test temp directory can be longer
-        // than that; the scratch directory is ours, so keep it short.
         let dir =
             std::env::temp_dir().join(format!("rua-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
@@ -55,7 +49,6 @@ impl Native {
         let tools = Tools::new(duck, Voice::silent(), None, Tof::absent("native")).with_places(dir.join("places.json"));
         Ok(Self { tools: Some(Arc::new(tools)), enabled, brief, map, mapd, dir })
     }
-
     fn tools_json(&self) -> PyResult<String> {
         let tools: Vec<Value> = catalog::CATALOG
             .iter()
@@ -71,7 +64,6 @@ impl Native {
             .collect();
         serde_json::to_string(&json!({"tools": tools})).map_err(|error| PyValueError::new_err(error.to_string()))
     }
-
     fn call<'py>(&self, py: Python<'py>, tool: String, args: String) -> PyResult<Bound<'py, PyAny>> {
         if !self.enabled.contains(&tool.as_str()) {
             return Err(PyValueError::new_err(format!("tool {tool} is not enabled")));
@@ -83,7 +75,6 @@ impl Native {
             Ok(output.to_json().to_string())
         })
     }
-
     fn close(&mut self) {
         if self.tools.take().is_none() {
             return;
@@ -93,13 +84,11 @@ impl Native {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
-
 impl Drop for Native {
     fn drop(&mut self) {
         self.close();
     }
 }
-
 #[pymodule]
 fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Native>()?;

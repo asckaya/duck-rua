@@ -1,19 +1,15 @@
-use serde_json::{Value, json};
-
 use super::Event;
-
+use serde_json::{Value, json};
 #[derive(Debug, Clone)]
 pub struct Picture {
     pub mime: String,
     pub data_base64: String,
 }
-
 impl Picture {
     fn to_json(&self) -> Value {
         json!({"mime": self.mime, "data_base64": self.data_base64})
     }
 }
-
 pub fn pictures(output: &crate::tools::Output) -> Vec<Picture> {
     #[cfg(feature = "camera")]
     {
@@ -29,22 +25,19 @@ pub fn pictures(output: &crate::tools::Output) -> Vec<Picture> {
         Vec::new()
     }
 }
-
 impl Event {
     pub fn to_json(&self) -> Value {
         match self {
             Event::Tool { name, args } => json!({"kind": "tool", "name": name, "args": args}),
-            Event::Result { name, text, failed, pictures } => json!({
-                "kind": "result", "name": name, "text": text, "failed": failed,
-                "images": pictures.iter().map(Picture::to_json).collect::<Vec<_>>(),
-            }),
+            Event::Result { name, text, failed, pictures } => {
+                json!({ "kind": "result", "name": name, "text": text, "failed": failed, "images": pictures.iter().map(Picture::to_json).collect::<Vec<_>>(), })
+            }
             Event::Reply(text) => json!({"kind": "reply", "text": text}),
             Event::Failure(text) => json!({"kind": "failure", "text": text}),
             Event::Notice(text) => json!({"kind": "notice", "text": text}),
         }
     }
 }
-
 pub fn render(event: &Event) -> String {
     match event {
         Event::Tool { name, args } => format!("→ {name} {}", compact(args)),
@@ -61,7 +54,6 @@ pub fn render(event: &Event) -> String {
         Event::Notice(text) => format!("· {text}"),
     }
 }
-
 fn compact(args: &Value) -> String {
     match args {
         Value::Null => String::new(),

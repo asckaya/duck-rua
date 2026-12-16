@@ -1,16 +1,13 @@
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-
 use agentd_core::{Duck, DuckOptions};
 use duck_ipc_proto::{API_VERSION, Call, HealthResult, MoveParams, PoliciesResult, Request, Response};
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 use tokio_util::codec::{FramedRead, LinesCodec};
-
 const DEADMAN: Duration = Duration::from_millis(500);
 const TICK: Duration = Duration::from_millis(20);
-
 #[derive(Debug, Clone)]
 pub struct FakeOptions {
     pub homed: bool,
@@ -30,7 +27,6 @@ pub struct FakeOptions {
     pub y: f64,
     pub yaw: f64,
 }
-
 impl Default for FakeOptions {
     fn default() -> Self {
         Self {
@@ -61,93 +57,73 @@ impl Default for FakeOptions {
         }
     }
 }
-
 #[derive(Debug, Clone)]
 pub struct Control {
     sim: Arc<Mutex<Sim>>,
     mute: Arc<std::sync::atomic::AtomicBool>,
 }
-
 impl Control {
     pub fn silence(&self, quiet: bool) {
         self.mute.store(quiet, std::sync::atomic::Ordering::Release);
     }
-
     pub fn start_recording(&self) {
         let mut sim = self.sim.lock().unwrap();
         sim.recorded.clear();
         sim.recording = true;
     }
-
     pub fn requests(&self) -> Vec<MoveParams> {
         self.sim.lock().unwrap().recorded.clone()
     }
-
     pub fn set_fallen(&self, fallen: bool) {
         self.sim.lock().unwrap().fallen = fallen;
     }
-
     pub fn set_homed(&self, homed: bool) {
         self.sim.lock().unwrap().homed = homed;
     }
-
     pub fn set_pack_volts(&self, volts: f64) {
         self.sim.lock().unwrap().volts = volts;
     }
-
     pub fn pad_takeover(&self, holding: bool) {
         self.sim.lock().unwrap().pad = holding;
     }
-
     pub fn set_enabled(&self, enabled: bool) {
         self.sim.lock().unwrap().enabled = enabled;
     }
-
     pub fn enabled(&self) -> bool {
         self.sim.lock().unwrap().enabled
     }
-
     pub fn dos(&self) -> Vec<(String, Option<[f64; 3]>)> {
         self.sim.lock().unwrap().dos.clone()
     }
-
     pub fn heads(&self) -> Vec<duck_ipc_proto::HeadParams> {
         self.sim.lock().unwrap().heads.clone()
     }
-
     pub fn set_autonomous(&self, active: bool) {
         self.sim.lock().unwrap().autonomous = active;
     }
-
     pub fn drive_from(&self, client: Option<&str>) {
         self.sim.lock().unwrap().foreign = client.map(str::to_owned);
     }
-
     pub fn pose(&self) -> ([f64; 3], f64) {
         let sim = self.sim.lock().unwrap();
         (sim.pos, sim.yaw)
     }
-
     pub fn applied(&self) -> MoveParams {
         self.sim.lock().unwrap().applied
     }
-
     /// The `(slot, path)` pairs the policy writer was asked for, in order.
     pub fn loads(&self) -> Vec<(String, Option<String>)> {
         self.sim.lock().unwrap().loads.clone()
     }
-
     /// Every `robot.setSkill` that arrived, so a test can assert the parameters and not only the
     /// sentence the tool said back.
     pub fn writes(&self) -> Vec<duck_ipc_proto::SkillParams> {
         self.sim.lock().unwrap().writes.clone()
     }
-
     pub fn removals(&self) -> Vec<String> {
         self.sim.lock().unwrap().removals.clone()
     }
 }
-
 fn wrap(mut angle: f64) -> f64 {
     const TAU: f64 = std::f64::consts::TAU;
     angle %= TAU;
@@ -158,7 +134,6 @@ fn wrap(mut angle: f64) -> f64 {
     }
     angle
 }
-
 #[derive(Debug)]
 struct Sim {
     t: f64,
@@ -193,7 +168,6 @@ struct Sim {
     writes: Vec<duck_ipc_proto::SkillParams>,
     removals: Vec<String>,
 }
-
 impl Sim {
     fn new(options: &FakeOptions) -> Self {
         Self {
@@ -228,14 +202,12 @@ impl Sim {
             removals: Vec::new(),
         }
     }
-
     fn step(&mut self, dt: f64) {
         self.t += dt;
         let moving = self.cmd.vx.abs() > 0.0 || self.cmd.vy.abs() > 0.0 || self.cmd.vyaw.abs() > 0.0;
         if self.recording && moving && self.recorded.len() < 4096 {
             self.recorded.push(self.cmd);
         }
-
         if self.pad {
             self.cmd_at = Some(Instant::now());
             self.source = Some("padd".to_owned());
@@ -246,10 +218,8 @@ impl Sim {
             self.source = Some(name);
             self.cmd = MoveParams { vx: 0.0, vy: 0.0, vyaw: 0.0 };
         }
-
         let fresh = self.cmd_at.is_some_and(|at| at.elapsed() < DEADMAN);
         self.limited_by.clear();
-
         self.applied = if !fresh {
             self.limited_by.push("deadman".to_owned());
             MoveParams::default()
@@ -262,7 +232,6 @@ impl Sim {
         } else {
             self.cmd
         };
-
         if let Some(floor) = self.gait_floor {
             let below = |v: f64| v != 0.0 && v.abs() < floor;
             if below(self.applied.vx) || below(self.applied.vy) || below(self.applied.vyaw) {
@@ -272,16 +241,13 @@ impl Sim {
                 }
             }
         }
-
         let (sin, cos) = self.yaw.sin_cos();
         let (vx, vy) = (self.applied.vx, self.applied.vy);
         self.pos[0] += (cos * vx - sin * vy) * dt;
         self.pos[1] += (sin * vx + cos * vy) * dt;
         self.yaw = wrap(self.yaw + self.applied.vyaw * dt);
-
         self.volts = (self.volts - 0.000_02 * dt).max(5.0);
     }
-
     fn state(&self) -> Value {
         json!({
             "t": self.t,
@@ -306,7 +272,6 @@ impl Sim {
             "t_ns": (self.t * 1e9) as u64,
         })
     }
-
     fn policies(&self) -> PoliciesResult {
         serde_json::from_value(json!({
             "mode": "walk",
@@ -319,7 +284,6 @@ impl Sim {
         }))
         .expect("fake policies")
     }
-
     fn skill_table(&self) -> duck_ipc_proto::SkillsResult {
         serde_json::from_value(json!({
             "skills": self.skills.iter().map(|name| json!({ "name": name })).collect::<Vec<_>>(),
@@ -327,7 +291,6 @@ impl Sim {
         }))
         .expect("fake skills")
     }
-
     fn bindings(&self) -> duck_ipc_proto::PadBindingsResult {
         serde_json::from_value(json!({
             "bindings": [
@@ -338,7 +301,6 @@ impl Sim {
         }))
         .expect("fake bindings")
     }
-
     fn health(&self) -> HealthResult {
         serde_json::from_value(json!({
             "healthy": true,
@@ -350,41 +312,31 @@ impl Sim {
         .expect("fake health")
     }
 }
-
 mod mapd;
-
 pub use mapd::{MapControl, MapOptions, spawn_mapd};
-
 fn frame_json(frame: &impl serde::Serialize) -> String {
     serde_json::to_string(frame).expect("a frame the fake built must serialise")
 }
-
 enum Out {
     Line(String),
 }
-
 pub async fn spawn(options: FakeOptions) -> (Duck, Control) {
     spawn_with(options, DuckOptions::default()).await
 }
-
 pub async fn spawn_with(options: FakeOptions, duck: DuckOptions) -> (Duck, Control) {
     let sim = Arc::new(Mutex::new(Sim::new(&options)));
     let mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let control = Control { sim: Arc::clone(&sim), mute: Arc::clone(&mute) };
-
     let (client_side, robot_side) = tokio::io::duplex(1 << 16);
     tokio::spawn(serve(robot_side, Arc::clone(&sim), Arc::clone(&mute)));
-
     let duck = Duck::connect(
         client_side,
         DuckOptions { client: "agentd-test".to_owned(), poll_interval: Duration::from_millis(40), ..duck },
     )
     .await
     .expect("fake handshake");
-
     (duck, control)
 }
-
 pub async fn serve_connection<S>(stream: S, options: FakeOptions)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
@@ -393,7 +345,6 @@ where
     let mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
     serve(stream, sim, mute).await;
 }
-
 #[cfg(unix)]
 pub async fn serve_unix(path: impl AsRef<std::path::Path>, options: FakeOptions) -> std::io::Result<Control> {
     let path = path.as_ref().to_path_buf();
@@ -401,12 +352,10 @@ pub async fn serve_unix(path: impl AsRef<std::path::Path>, options: FakeOptions)
         std::fs::create_dir_all(parent)?;
     }
     let _ = std::fs::remove_file(&path);
-
     let listener = tokio::net::UnixListener::bind(&path)?;
     let sim = Arc::new(Mutex::new(Sim::new(&options)));
     let mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let control = Control { sim: Arc::clone(&sim), mute: Arc::clone(&mute) };
-
     tokio::spawn(async move {
         while let Ok((stream, _addr)) = listener.accept().await {
             let sim = Arc::clone(&sim);
@@ -414,17 +363,14 @@ pub async fn serve_unix(path: impl AsRef<std::path::Path>, options: FakeOptions)
         }
         let _ = std::fs::remove_file(&path);
     });
-
     Ok(control)
 }
-
 async fn serve<S>(stream: S, sim: Arc<Mutex<Sim>>, mute: Arc<std::sync::atomic::AtomicBool>)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
 {
     let (read, mut write) = tokio::io::split(stream);
     let mut reader = FramedRead::new(read, LinesCodec::new_with_max_length(1 << 20));
-
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Out>();
     let pump = tokio::spawn(async move {
         use tokio::io::AsyncWriteExt;
@@ -435,12 +381,10 @@ where
             }
         }
     });
-
     let mut ticker = tokio::time::interval(TICK);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut streaming_hz: Option<Option<u32>> = None;
     let mut ticks_since_push = 0_u32;
-
     loop {
         tokio::select! {
             biased;
@@ -476,13 +420,11 @@ where
                     break;
                 }
             }
-
             frame = reader.next() => {
                 let Some(Ok(line)) = frame else { break };
                 let Ok(request) = serde_json::from_str::<Request>(&line) else {
                     continue;
                 };
-
                 let id = request.id.clone();
                 let Ok(call) = request.as_call() else {
                     if let Some(id) = id {
@@ -494,7 +436,6 @@ where
                     }
                     continue;
                 };
-
                 let mut announce = None;
                 let result: Result<Value, duck_ipc_proto::Error> = {
                     let mut sim = sim.lock().unwrap();
@@ -659,7 +600,6 @@ where
                         )),
                     }
                 };
-
                 if let Some(id) = id {
                     let reply = match result {
                         Ok(value) => Response::ok(Some(id), &value),
@@ -681,7 +621,6 @@ where
             }
         }
     }
-
     drop(out_tx);
     let _ = pump.await;
 }

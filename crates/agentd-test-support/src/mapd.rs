@@ -1,12 +1,10 @@
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-
 use duck_ipc_proto::{Call, MapGridResult, MapPose, MapStatusResult, Request, Response};
 use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
-
 #[derive(Clone, Debug)]
 pub struct MapOptions {
     pub pose: Option<MapPose>,
@@ -16,7 +14,6 @@ pub struct MapOptions {
     pub collecting: bool,
     pub grid: Option<MapGridResult>,
 }
-
 impl Default for MapOptions {
     fn default() -> Self {
         Self {
@@ -29,35 +26,29 @@ impl Default for MapOptions {
         }
     }
 }
-
 #[derive(Clone, Debug)]
 pub struct MapControl {
     options: Arc<Mutex<MapOptions>>,
     stop: CancellationToken,
 }
-
 impl MapControl {
     pub fn place(&self, x: f64, y: f64, yaw: f64) {
         let mut options = self.options.lock().unwrap();
         options.pose = Some(MapPose { x, y, yaw });
         options.lost = None;
     }
-
     pub fn lose(&self, why: &str) {
         let mut options = self.options.lock().unwrap();
         options.pose = None;
         options.lost = Some(why.to_owned());
     }
-
     pub fn set_grid(&self, grid: MapGridResult) {
         self.options.lock().unwrap().grid = Some(grid);
     }
-
     pub fn stop(&self) {
         self.stop.cancel();
     }
 }
-
 pub async fn spawn_mapd(dir: &Path, options: MapOptions) -> std::io::Result<(agentd_core::Map, MapControl)> {
     let path: PathBuf = dir.join("map.sock");
     if let Some(parent) = path.parent() {
@@ -69,7 +60,6 @@ pub async fn spawn_mapd(dir: &Path, options: MapOptions) -> std::io::Result<(age
     let stop = CancellationToken::new();
     let control = MapControl { options: Arc::clone(&options), stop: stop.clone() };
     let socket_path = path.clone();
-
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -82,12 +72,10 @@ pub async fn spawn_mapd(dir: &Path, options: MapOptions) -> std::io::Result<(age
         }
         let _ = std::fs::remove_file(&socket_path);
     });
-
     let map = agentd_core::Map::open_every(&path, std::time::Duration::from_millis(50));
     let _ = map.wait_for_status(std::time::Duration::from_millis(500)).await;
     Ok((map, control))
 }
-
 async fn serve(stream: UnixStream, options: Arc<Mutex<MapOptions>>) {
     let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read).lines();

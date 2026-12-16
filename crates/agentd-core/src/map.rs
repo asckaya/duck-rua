@@ -1,21 +1,16 @@
+use crate::ipc::RpcClient;
+use duck_ipc_proto::{Call, MapGridParams, MapGridResult, MapPose, MapStatusResult};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-use duck_ipc_proto::{Call, MapGridParams, MapGridResult, MapPose, MapStatusResult};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-
-use crate::ipc::RpcClient;
-
 const POLL: Duration = Duration::from_secs(2);
-
 #[derive(Debug, Clone, Default)]
 pub struct Health {
     pub connected: bool,
     pub unavailable: Option<String>,
 }
-
 #[derive(Debug, Clone)]
 pub struct Map {
     socket: PathBuf,
@@ -25,12 +20,10 @@ pub struct Map {
     health: Arc<Mutex<Health>>,
     stop: CancellationToken,
 }
-
 impl Map {
     pub fn open(socket: impl AsRef<Path>) -> Self {
         Self::open_every(socket, POLL)
     }
-
     pub fn open_every(socket: impl AsRef<Path>, poll: Duration) -> Self {
         let socket = socket.as_ref().to_path_buf();
         let unavailable = (!socket.exists()).then(|| format!("no socket at {}", socket.display()));
@@ -46,28 +39,21 @@ impl Map {
         tokio::spawn(map.clone().supervise(stop));
         map
     }
-
-    /// Stop the poll task. Clones share the token, so one call ends them all.
     pub fn stop(&self) {
         self.stop.cancel();
     }
-
     pub fn socket(&self) -> &Path {
         &self.socket
     }
-
     pub fn status(&self) -> Option<Arc<MapStatusResult>> {
         self.status.borrow().clone()
     }
-
     pub fn grid(&self) -> Option<Arc<MapGridResult>> {
         self.grid.borrow().clone()
     }
-
     pub fn health(&self) -> Health {
         self.health.lock().expect("map health").clone()
     }
-
     pub async fn wait_for_status(&self, within: Duration) -> Option<Arc<MapStatusResult>> {
         let mut status = self.status.subscribe();
         if let Some(current) = status.borrow_and_update().clone() {
@@ -81,7 +67,6 @@ impl Map {
             Ok(Err(_)) | Err(_) => None,
         }
     }
-
     pub async fn position(&self, within: Duration) -> Result<MapPose, String> {
         if let Some(why) = self.health().unavailable {
             return Err(format!("mapd is not answering: {why}"));
@@ -99,7 +84,6 @@ impl Map {
             )
         })
     }
-
     pub async fn summary(&self, within: Duration) -> String {
         let health = self.health();
         if let Some(why) = health.unavailable.as_deref() {
@@ -111,47 +95,32 @@ impl Map {
         if let Some(why) = status.unavailable.as_deref() {
             return format!("map    not mapping: {why}\n");
         }
+        let collecting = if status.state.collecting { ", collecting a stop" } else { "" };
         match (&status.state.pose, &status.state.lost) {
             (Some(pose), _) => format!(
                 "map    x {:+.2} y {:+.2} yaw {:+.2} rad, {} stops, {} loops{}\n",
-                pose.x,
-                pose.y,
-                pose.yaw,
-                status.state.keyframes,
-                status.loops,
-                if status.state.collecting { ", collecting a stop" } else { "" }
+                pose.x, pose.y, pose.yaw, status.state.keyframes, status.loops, collecting
             ),
             (None, lost) => format!(
                 "map    lost ({}){}; {} stops known\n",
                 lost.as_deref().unwrap_or("no pose"),
-                if status.state.collecting { ", collecting a stop" } else { "" },
+                collecting,
                 status.state.keyframes
             ),
         }
     }
-
     async fn supervise(self, stop: CancellationToken) {
         loop {
             if stop.is_cancelled() {
                 return;
             }
-            match self.poll(&stop).await {
-                Ok(()) => {}
-                Err(error) => {
-                    tracing::debug!(%error, socket = %self.socket.display(), "map: not reading");
-                }
+            if let Err(error) = self.poll(&stop).await {
+                tracing::debug!(%error, socket = %self.socket.display(), "map: not reading");
             }
-            {
-                let mut health = self.health.lock().expect("map health");
-                health.connected = false;
-            }
-            tokio::select! {
-                () = tokio::time::sleep(Duration::from_secs(1)) => {}
-                () = stop.cancelled() => return,
-            }
+            self.health.lock().expect("map health").connected = false;
+            tokio::select! { () = tokio::time::sleep(Duration::from_secs(1)) => {}, () = stop.cancelled() => return }
         }
     }
-
     async fn poll(&self, stop: &CancellationToken) -> Result<(), crate::ipc::IpcError> {
         let stream = tokio::net::UnixStream::connect(&self.socket).await?;
         let client = RpcClient::spawn(stream);
@@ -168,8 +137,7 @@ impl Map {
                 }
                 Ok(Err(error)) => return Err(error),
                 Err(_) => {
-                    let mut health = self.health.lock().expect("map health");
-                    health.unavailable = Some("mapd stopped answering".to_owned());
+                    self.health.lock().expect("map health").unavailable = Some("mapd stopped answering".to_owned());
                 }
             }
             match tokio::time::timeout(
@@ -181,15 +149,10 @@ impl Map {
                 Ok(Ok(grid)) => {
                     self.grid.send_replace(Some(Arc::new(grid)));
                 }
-                Ok(Err(error)) => {
-                    tracing::debug!(%error, "map: no grid");
-                }
+                Ok(Err(error)) => tracing::debug!(%error, "map: no grid"),
                 Err(_) => {}
             }
-            tokio::select! {
-                () = stop.cancelled() => return Ok(()),
-                () = tokio::time::sleep(self.poll) => {}
-            }
+            tokio::select! { () = stop.cancelled() => return Ok(()), () = tokio::time::sleep(self.poll) => {} }
         }
     }
 }

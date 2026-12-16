@@ -1,57 +1,47 @@
-use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
+use crate::state::Panel;
 use agentd_mcp::vision::{Eyeball, Image};
 use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::watch;
 use tokio_stream::{StreamExt, wrappers::WatchStream};
-
-use crate::state::Panel;
-
 const BOUNDARY: &str = "agentd.frame";
 const PICTURE_PATIENCE: Duration = Duration::from_secs(3);
 type Frame = Option<Arc<Image>>;
-
 #[derive(Debug)]
 pub(crate) struct Feed {
     eyes: Arc<dyn Eyeball>,
     gap: Duration,
     capture: Mutex<Option<Capture>>,
 }
-
 #[derive(Debug)]
 struct Capture {
     sender: watch::Sender<Frame>,
     task: tokio::task::JoinHandle<()>,
 }
-
 impl Drop for Capture {
     fn drop(&mut self) {
         self.task.abort();
     }
 }
-
 impl Feed {
     pub(crate) fn head(eyes: Arc<dyn Eyeball>) -> Self {
         Self::new(eyes, Duration::from_millis(110))
     }
-
     pub(crate) fn sim(eyes: Arc<dyn Eyeball>) -> Self {
         Self::new(eyes, Duration::from_millis(100))
     }
-
     fn new(eyes: Arc<dyn Eyeball>, gap: Duration) -> Self {
         Self { eyes, gap, capture: Mutex::default() }
     }
-
+    /// One capture task is shared by all readers; watch semantics skip frames for slow readers.
     fn subscribe(&self) -> watch::Receiver<Frame> {
         let mut slot = self.capture.lock().unwrap();
         if let Some(capture) = slot.as_ref() {
-            // Subscribe first so the producer cannot see zero readers between the check and subscribe.
             let rx = capture.sender.subscribe();
             if capture.sender.receiver_count() > 1 && !capture.task.is_finished() {
                 return rx;
@@ -62,25 +52,12 @@ impl Feed {
         let eyes = Arc::clone(&self.eyes);
         let gap = self.gap;
         let task = tokio::spawn(async move {
-            tokio::select! {
-                _ = tx.closed() => (),
-                _ = async {
-                    loop {
-                        if let Ok(image) = eyes.capture_small().await
-                            && tx.send(Some(Arc::new(image))).is_err()
-                        {
-                            break;
-                        }
-                        tokio::time::sleep(gap).await;
-                    }
-                } => (),
-            }
+            tokio::select! { _ = tx.closed() => (), _ = async { loop { if let Ok(image) = eyes.capture_small().await && tx.send(Some(Arc::new(image))).is_err() { break; } tokio::time::sleep(gap).await; } } => (), }
         });
         *slot = Some(Capture { sender, task });
         rx
     }
 }
-
 async fn picture(mut frames: watch::Receiver<Frame>) -> Response {
     match tokio::time::timeout(PICTURE_PATIENCE, frames.wait_for(Option::is_some)).await {
         Ok(Ok(frame)) => {
@@ -91,9 +68,7 @@ async fn picture(mut frames: watch::Receiver<Frame>) -> Response {
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "the camera did not answer").into_response(),
     }
 }
-
 fn stream(frames: watch::Receiver<Frame>) -> Response {
-    // Polling the watch receiver from the HTTP body lets slow clients skip obsolete frames.
     let parts = WatchStream::new(frames).filter_map(|frame| {
         let image = frame?;
         let head =
@@ -107,7 +82,6 @@ fn stream(frames: watch::Receiver<Frame>) -> Response {
     ([(header::CONTENT_TYPE, format!("multipart/x-mixed-replace; boundary={BOUNDARY}"))], Body::from_stream(parts))
         .into_response()
 }
-
 pub(crate) async fn frame(State(panel): State<Panel>) -> Response {
     let camera = panel.shared.read().await.camera.as_ref().map(Feed::subscribe);
     match camera {
@@ -115,21 +89,18 @@ pub(crate) async fn frame(State(panel): State<Panel>) -> Response {
         None => (StatusCode::NOT_FOUND, "no camera on this robot").into_response(),
     }
 }
-
 pub(crate) async fn frame_stream(State(panel): State<Panel>) -> Response {
     match &panel.shared.read().await.camera {
         Some(camera) => stream(camera.subscribe()),
         None => (StatusCode::NOT_FOUND, "no camera on this robot").into_response(),
     }
 }
-
 pub(crate) async fn view_stream(State(panel): State<Panel>) -> Response {
     match &panel.shared.read().await.view {
         Some(view) => stream(view.subscribe()),
         None => (StatusCode::NOT_FOUND, "no simulator view on this robot").into_response(),
     }
 }
-
 pub(crate) async fn view_frame(State(panel): State<Panel>) -> Response {
     let view = panel.shared.read().await.view.as_ref().map(Feed::subscribe);
     match view {
@@ -137,21 +108,17 @@ pub(crate) async fn view_frame(State(panel): State<Panel>) -> Response {
         None => (StatusCode::NOT_FOUND, "no simulator view on this robot").into_response(),
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use agentd_core::voice::BoxFuture;
-
     #[derive(Debug)]
     struct TestCamera;
-
     impl Eyeball for TestCamera {
         fn capture(&self) -> BoxFuture<'_, Result<Image, String>> {
             Box::pin(async { Ok(Image::jpeg(vec![1, 2], 1, 1)) })
         }
     }
-
     #[tokio::test]
     async fn readers_share_one_capture_until_the_last_disconnects() {
         let feed = Feed::head(Arc::new(TestCamera));
@@ -168,7 +135,6 @@ mod tests {
         assert_eq!(last.receiver_count(), 0);
         assert!(fresh.borrow().is_none());
     }
-
     #[tokio::test]
     async fn slow_readers_only_receive_the_latest_frame() {
         let (tx, rx) = watch::channel(None);

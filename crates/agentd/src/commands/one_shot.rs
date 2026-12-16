@@ -1,10 +1,24 @@
-use std::process::ExitCode;
-
+use crate::{PAYLOAD_PATIENCE, connect, wait_for_first_frame};
+use agentd_core::{Duck, Resource, motion};
 use anyhow::Context;
 use duck_ipc_proto::MoveParams;
-
-use crate::{PAYLOAD_PATIENCE, connect, wait_for_first_frame};
-
+use std::process::ExitCode;
+use std::time::Duration;
+async fn ready(socket: &std::path::Path, tof: &std::path::Path, map: &std::path::Path) -> anyhow::Result<Duck> {
+    let duck = connect(socket, tof, map).await?;
+    wait_for_first_frame(&duck).await?;
+    Ok(duck)
+}
+fn exit(report: &motion::Report) -> ExitCode {
+    if report.reached() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+fn print(report: &motion::Report) -> anyhow::Result<ExitCode> {
+    println!("{}", serde_json::to_string_pretty(report)?);
+    Ok(exit(report))
+}
+fn law(duck: &Duck) -> motion::Law {
+    motion::Law::for_mode(duck.mode_name().as_deref().unwrap_or("walk"))
+}
 pub(crate) async fn observe(
     socket: &std::path::Path,
     tof: &std::path::Path,
@@ -13,21 +27,19 @@ pub(crate) async fn observe(
 ) -> anyhow::Result<ExitCode> {
     let duck = connect(socket, tof, map).await?;
     let observation = wait_for_first_frame(&duck).await?;
-
     if json {
         println!("{}", serde_json::to_string_pretty(&observation)?);
     } else {
         print!("{}", observation.summary());
         if let Some(tof) = duck.tof() {
-            print!("{}", tof.summary(std::time::Duration::from_millis(400), observation.front_m).await);
+            print!("{}", tof.summary(Duration::from_millis(400), observation.front_m).await);
         }
         if let Some(map) = duck.map() {
-            print!("{}", map.summary(std::time::Duration::from_millis(400)).await);
+            print!("{}", map.summary(Duration::from_millis(400)).await);
         }
     }
     Ok(ExitCode::SUCCESS)
 }
-
 pub(crate) async fn goto(
     socket: &std::path::Path,
     tof: &std::path::Path,
@@ -37,16 +49,10 @@ pub(crate) async fn goto(
     yaw: Option<f64>,
     timeout: f64,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof, map).await?;
-    wait_for_first_frame(&duck).await?;
-    let wheels = agentd_core::Resource::new();
-    let lease = wheels.claim().await;
-    let law = agentd_core::motion::Law::for_mode(duck.mode_name().as_deref().unwrap_or("walk"));
-    let report = agentd_core::motion::goto(&duck, x, y, yaw, timeout, law, &lease).await;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(if report.reached() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    let duck = ready(socket, tof, map).await?;
+    let lease = Resource::new().claim().await;
+    print(&motion::goto(&duck, x, y, yaw, timeout, law(&duck), &lease).await)
 }
-
 pub(crate) async fn step(
     socket: &std::path::Path,
     tof: &std::path::Path,
@@ -56,16 +62,10 @@ pub(crate) async fn step(
     turn: f64,
     timeout: f64,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof, map).await?;
-    wait_for_first_frame(&duck).await?;
-    let wheels = agentd_core::Resource::new();
-    let lease = wheels.claim().await;
-    let law = agentd_core::motion::Law::for_mode(duck.mode_name().as_deref().unwrap_or("walk"));
-    let report = agentd_core::motion::step(&duck, forward, left, turn, timeout, law, &lease).await;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(if report.reached() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    let duck = ready(socket, tof, map).await?;
+    let lease = Resource::new().claim().await;
+    print(&motion::step(&duck, forward, left, turn, timeout, law(&duck), &lease).await)
 }
-
 pub(crate) async fn walk(
     socket: &std::path::Path,
     tof: &std::path::Path,
@@ -76,19 +76,13 @@ pub(crate) async fn walk(
     seconds: f64,
 ) -> anyhow::Result<ExitCode> {
     let duck = connect(socket, tof, map).await?;
-    let (cmd, capped) = agentd_core::motion::cap(MoveParams { vx, vy, vyaw });
+    let (cmd, capped) = motion::cap(MoveParams { vx, vy, vyaw });
     if capped {
         eprintln!("agentd: capped to vx {:.2} vy {:.2} vyaw {:.2}", cmd.vx, cmd.vy, cmd.vyaw);
     }
-    let wheels = agentd_core::Resource::new();
-    let lease = wheels.claim().await;
-    let report =
-        agentd_core::motion::move_for(&duck, cmd, std::time::Duration::from_secs_f64(seconds.clamp(0.1, 30.0)), &lease)
-            .await;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(if report.reached() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    let lease = Resource::new().claim().await;
+    print(&motion::move_for(&duck, cmd, Duration::from_secs_f64(seconds.clamp(0.1, 30.0)), &lease).await)
 }
-
 pub(crate) async fn where_is(
     socket: &std::path::Path,
     tof: &std::path::Path,
@@ -102,9 +96,9 @@ pub(crate) async fn where_is(
                 println!("this robot has no mapd: only `odom`");
                 Ok(ExitCode::from(2))
             }
-            Some(map) => match map.position(std::time::Duration::from_millis(800)).await {
-                Ok(pose) => {
-                    println!("frame map  x={:+.3} y={:+.3} yaw={:+.2} rad", pose.x, pose.y, pose.yaw);
+            Some(map) => match map.position(Duration::from_millis(800)).await {
+                Ok(p) => {
+                    println!("frame map  x={:+.3} y={:+.3} yaw={:+.2} rad", p.x, p.y, p.yaw);
                     Ok(ExitCode::SUCCESS)
                 }
                 Err(why) => {
@@ -124,22 +118,18 @@ pub(crate) async fn where_is(
         }
     }
 }
-
 pub(crate) async fn act(
     socket: &std::path::Path,
     tof: &std::path::Path,
     map: &std::path::Path,
     skill: &str,
 ) -> anyhow::Result<ExitCode> {
-    let duck = connect(socket, tof, map).await?;
-    wait_for_first_frame(&duck).await?;
-
+    let duck = ready(socket, tof, map).await?;
     let skills = duck.skills_settled(PAYLOAD_PATIENCE).await;
     if !skills.iter().any(|known| known == skill) {
         println!("no skill `{skill}`. this duck has: {}", skills.join(", "));
         return Ok(ExitCode::from(2));
     }
-
     let result = duck.do_skill(skill, None).await.context("robot.do")?;
     if !result.accepted {
         println!("`{skill}` was refused: {}", result.reason.unwrap_or_else(|| "it did not say why".to_owned()));
@@ -148,7 +138,6 @@ pub(crate) async fn act(
     println!("ran `{skill}`");
     Ok(ExitCode::SUCCESS)
 }
-
 pub(crate) async fn stop(
     socket: &std::path::Path,
     tof: &std::path::Path,

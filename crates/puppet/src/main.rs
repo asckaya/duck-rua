@@ -1,8 +1,6 @@
-use std::path::PathBuf;
-
 use clap::Parser;
 use serde_json::json;
-
+use std::path::PathBuf;
 #[derive(Debug, Parser)]
 #[command(name = "puppet", version, about)]
 struct Args {
@@ -27,12 +25,10 @@ struct Args {
     #[arg(long)]
     json: bool,
 }
-
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let args = Args::parse();
     std::fs::create_dir_all(&args.dir)?;
-
     let mut held = Vec::new();
     let mut manifest = Vec::new();
     for index in 0..args.instances {
@@ -57,14 +53,8 @@ async fn main() -> std::io::Result<()> {
         )
         .await?;
         held.push((control, map, map_control));
-        manifest.push(json!({
-            "index": index,
-            "duck": duck.display().to_string(),
-            "map": dir.join("map.sock").display().to_string(),
-            "dir": dir.display().to_string(),
-        }));
+        manifest.push(json!({ "index": index, "duck": duck.display().to_string(), "map": dir.join("map.sock").display().to_string(), "dir": dir.display().to_string(), }));
     }
-
     let manifest_path = args.dir.join("manifest.json");
     std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).expect("a manifest of paths"))?;
     if args.json {
@@ -75,7 +65,6 @@ async fn main() -> std::io::Result<()> {
             println!("{:>2}  duck {}  map {}", entry["index"], entry["duck"], entry["map"]);
         }
     }
-
     tokio::signal::ctrl_c().await?;
     Ok(())
 }

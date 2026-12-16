@@ -1,31 +1,24 @@
+use crate::tools::Output;
+use agentd_core::{Lease, Report, Resource, Stop};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-
-use agentd_core::{Lease, Report, Resource, Stop};
 use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
-
-use crate::tools::Output;
-
 pub type JobId = u64;
-
 const MAX_JOBS: usize = 64;
-
 #[derive(Debug, Clone)]
 pub struct Finished {
     pub report: Option<Report>,
     pub output: Output,
 }
-
 #[derive(Debug, Clone)]
 pub enum JobState {
     Queued,
     Running,
     Done(Finished),
 }
-
 #[derive(Debug, Clone)]
 pub enum Waited {
     Finished(JobStatus),
@@ -33,7 +26,6 @@ pub enum Waited {
     Nothing,
     Missing,
 }
-
 #[derive(Debug, Clone)]
 pub struct JobStatus {
     pub id: JobId,
@@ -41,7 +33,6 @@ pub struct JobStatus {
     pub elapsed_ms: u64,
     pub state: JobState,
 }
-
 impl JobStatus {
     pub fn done(&self) -> Option<&Finished> {
         match &self.state {
@@ -50,7 +41,6 @@ impl JobStatus {
         }
     }
 }
-
 #[derive(Debug)]
 struct Entry {
     label: String,
@@ -59,12 +49,10 @@ struct Entry {
     cancel: CancellationToken,
     finished: Option<u64>,
 }
-
 #[derive(Debug, Clone)]
 pub struct Jobs {
     inner: Arc<Inner>,
 }
-
 #[derive(Debug)]
 struct Inner {
     next: AtomicU64,
@@ -74,13 +62,11 @@ struct Inner {
     wake: Notify,
     duck: Resource,
 }
-
 impl Default for Jobs {
     fn default() -> Self {
         Self::new()
     }
 }
-
 impl Jobs {
     pub fn new() -> Self {
         Self {
@@ -94,7 +80,6 @@ impl Jobs {
             }),
         }
     }
-
     pub async fn start<F, Fut>(&self, label: &str, run: F) -> JobId
     where
         F: FnOnce(Lease) -> Fut + Send + 'static,
@@ -103,7 +88,6 @@ impl Jobs {
         let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
         let cancel = CancellationToken::new();
         let (tx, rx) = watch::channel(JobState::Queued);
-
         self.inner.entries.lock().await.insert(
             id,
             Entry {
@@ -114,33 +98,31 @@ impl Jobs {
                 finished: None,
             },
         );
-
+        tracing::debug!(job = id, label, "job queued");
         let inner = Arc::clone(&self.inner);
         tokio::spawn(async move {
             let lease = inner.duck.acquire(cancel.clone()).await;
             if cancel.is_cancelled() {
+                tracing::debug!(job = id, "job cancelled before start");
                 let output = Output::motion(false, format!("job {id}: cancelled before it started"));
                 finish(&inner, id, tx, Some(Report::idle(Stop::Preempted)), output).await;
                 return;
             }
             let _ = tx.send(JobState::Running);
+            tracing::debug!(job = id, "job running");
             inner.wake.notify_waiters();
-
             let output = run(lease).await;
             finish(&inner, id, tx, None, output).await;
         });
         id
     }
-
     pub async fn contains(&self, id: JobId) -> bool {
         self.inner.entries.lock().await.contains_key(&id)
     }
-
     pub async fn get(&self, id: JobId) -> Option<JobStatus> {
         let entries = self.inner.entries.lock().await;
         entries.get(&id).map(|entry| status_of(id, entry))
     }
-
     pub async fn wait(&self, id: Option<JobId>, budget: Duration) -> Waited {
         let deadline = Instant::now() + budget;
         loop {
@@ -150,8 +132,7 @@ impl Jobs {
                     let Some(entry) = entries.get(&want) else {
                         return Waited::Missing;
                     };
-                    let done = finished(&entry.status);
-                    if done {
+                    if finished(&entry.status) {
                         return Waited::Finished(status_of(want, entry));
                     }
                     Some(entry.status.clone())
@@ -171,51 +152,35 @@ impl Jobs {
                     if let Some((order, id)) = next {
                         self.inner.delivered.store(order, Ordering::Release);
                         let entries = self.inner.entries.lock().await;
-                        let Some(entry) = entries.get(&id) else {
-                            continue;
-                        };
-                        return Waited::Finished(status_of(id, entry));
+                        if let Some(entry) = entries.get(&id) {
+                            return Waited::Finished(status_of(id, entry));
+                        }
+                        continue;
                     }
                     None
                 }
             };
-
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return match id {
-                    Some(want) => {
-                        let entries = self.inner.entries.lock().await;
-                        match entries.get(&want) {
-                            Some(entry) => Waited::Pending(status_of(want, entry)),
-                            None => Waited::Missing,
-                        }
-                    }
+                    Some(want) => match self.inner.entries.lock().await.get(&want) {
+                        Some(entry) => Waited::Pending(status_of(want, entry)),
+                        None => Waited::Missing,
+                    },
                     None => Waited::Nothing,
                 };
             }
-
             match watch.as_mut() {
                 Some(status) => {
-                    tokio::select! {
-                        result = status.wait_for(|state| matches!(state, JobState::Done(_))) => {
-                            if result.is_err() {
-                                return Waited::Missing;
-                            }
-                        }
-                        () = tokio::time::sleep(left) => {}
-                    }
+                    tokio::select! { result = status.wait_for(|state| matches!(state, JobState::Done(_))) => { if result.is_err() { return Waited::Missing; } } () = tokio::time::sleep(left) => {} }
                 }
-                None => {
-                    tokio::select! {
-                        () = self.inner.wake.notified() => {}
-                        () = tokio::time::sleep(left) => {}
-                    }
-                }
+                None => tokio::select! { () = self.inner.wake.notified() => {} () = tokio::time::sleep(left) => {} },
             }
         }
     }
-
+    /// Cancelling wakes queued jobs immediately; the running lease holder notices via token and sends stop.
     pub async fn cancel(&self, id: Option<JobId>) {
+        tracing::debug!(job = ?id, "jobs cancelled");
         let entries = self.inner.entries.lock().await;
         match id {
             Some(want) => {
@@ -232,31 +197,28 @@ impl Jobs {
         drop(entries);
         self.inner.wake.notify_waiters();
     }
-
     pub async fn prune(&self) {
         let mut entries = self.inner.entries.lock().await;
         if entries.len() <= MAX_JOBS {
             return;
         }
-        let mut finished: Vec<(JobId, Instant)> = entries
+        let mut done: Vec<(JobId, Instant)> = entries
             .iter()
             .filter(|(_, entry)| matches!(*entry.status.borrow(), JobState::Done(_)))
             .map(|(id, entry)| (*id, entry.began))
             .collect();
-        finished.sort_by_key(|(_, began)| *began);
-        let excess = entries.len() - MAX_JOBS;
-        for (id, _) in finished.into_iter().take(excess) {
+        done.sort_by_key(|(_, began)| *began);
+        for (id, _) in done.into_iter().take(entries.len() - MAX_JOBS) {
             entries.remove(&id);
         }
     }
-
     pub async fn busy(&self) -> bool {
         let entries = self.inner.entries.lock().await;
         entries.values().any(|entry| !matches!(*entry.status.borrow(), JobState::Done(_)))
     }
 }
-
 async fn finish(inner: &Arc<Inner>, id: JobId, tx: watch::Sender<JobState>, report: Option<Report>, output: Output) {
+    tracing::debug!(job = id, failed = output.failed, stop = ?report.as_ref().map(|r| r.stop), "job finished");
     let _ = tx.send(JobState::Done(Finished { report, output }));
     let order = inner.finished.fetch_add(1, Ordering::AcqRel) + 1;
     let mut buried = false;
@@ -269,11 +231,9 @@ async fn finish(inner: &Arc<Inner>, id: JobId, tx: watch::Sender<JobState>, repo
     }
     inner.wake.notify_waiters();
 }
-
 fn finished(status: &watch::Receiver<JobState>) -> bool {
     matches!(*status.borrow(), JobState::Done(_))
 }
-
 fn status_of(id: JobId, entry: &Entry) -> JobStatus {
     JobStatus {
         id,
@@ -282,15 +242,12 @@ fn status_of(id: JobId, entry: &Entry) -> JobStatus {
         state: entry.status.borrow().clone(),
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     fn instant() -> impl FnOnce(Lease) -> std::future::Ready<Output> {
         |_lease| std::future::ready(Output::ok("done"))
     }
-
     #[tokio::test]
     async fn a_cancelled_queue_does_not_wait_for_the_holder() {
         let jobs = Jobs::new();
@@ -301,38 +258,31 @@ mod tests {
             })
             .await;
         tokio::time::sleep(Duration::from_millis(20)).await;
-
         let queued = jobs.start("queued", instant()).await;
         jobs.cancel(Some(queued)).await;
-
         let status = tokio::time::timeout(Duration::from_millis(500), jobs.wait(Some(queued), Duration::from_secs(5)))
             .await
             .expect("a cancelled queue wakes at once, not when the holder finishes");
         let Waited::Finished(status) = status else {
             panic!("a cancelled job finishes: {status:?}");
         };
-
         let finished = status.done().expect("it finished");
         assert_eq!(finished.report.as_ref().map(|report| report.stop), Some(Stop::Preempted));
         assert!(!finished.output.text.contains("held"));
         jobs.cancel(Some(holder)).await;
     }
-
     #[tokio::test]
     async fn a_finished_job_is_still_readable_after_another_starts() {
         let jobs = Jobs::new();
         let first = jobs.start("first", instant()).await;
         assert!(matches!(jobs.wait(Some(first), Duration::from_secs(2)).await, Waited::Finished(_)));
-
         let second = jobs.start("second", instant()).await;
         assert!(matches!(jobs.wait(Some(second), Duration::from_secs(2)).await, Waited::Finished(_)));
-
         assert!(
             jobs.get(first).await.is_some_and(|status| status.done().is_some()),
             "a model that starts two motions can still read the first one's report"
         );
     }
-
     #[tokio::test]
     async fn a_cancelled_job_does_not_become_somebody_elses_answer() {
         let jobs = Jobs::new();
@@ -349,14 +299,11 @@ mod tests {
             matches!(jobs.wait(Some(id), Duration::from_secs(2)).await, Waited::Finished(_)),
             "an explicit ask still answers"
         );
-
         let next = jobs.wait(None, Duration::from_millis(150)).await;
         assert!(matches!(next, Waited::Nothing), "{next:?}");
-
         let asked = jobs.wait(Some(id), Duration::from_millis(50)).await;
         assert!(matches!(asked, Waited::Finished(_)), "{asked:?}");
     }
-
     #[tokio::test]
     async fn pruning_keeps_recent_results() {
         let jobs = Jobs::new();

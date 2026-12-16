@@ -9,7 +9,6 @@ pub mod observe;
 pub mod speaker;
 pub mod tof;
 pub mod voice;
-
 pub use depth::Band;
 pub use duck::{Duck, DuckOptions};
 pub use guard::{Facts, Guard, Stop};

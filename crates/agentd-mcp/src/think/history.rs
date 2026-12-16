@@ -1,7 +1,6 @@
 use serde_json::Value;
-
 const HISTORY: usize = 24;
-
+/// Keeps the system prompt and recent turns, cutting at a user boundary to preserve tool pairs.
 pub(super) fn trim(history: &mut Vec<Value>) {
     if history.len() <= HISTORY {
         return;
@@ -18,14 +17,12 @@ pub(super) fn trim(history: &mut Vec<Value>) {
     history.truncate(1);
     history.extend(tail);
 }
-
 pub(super) fn mend(history: &mut Vec<Value>) {
     let mut kept: Vec<Value> = Vec::with_capacity(history.len());
     let mut index = 0;
     while index < history.len() {
         let message = &history[index];
         let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
-
         let wanted = message
             .get("tool_calls")
             .and_then(Value::as_array)
@@ -37,7 +34,6 @@ pub(super) fn mend(history: &mut Vec<Value>) {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-
         if wanted.is_empty() {
             if role != "tool" {
                 kept.push(message.clone());
@@ -45,7 +41,6 @@ pub(super) fn mend(history: &mut Vec<Value>) {
             index += 1;
             continue;
         }
-
         let mut replies = Vec::new();
         let mut cursor = index + 1;
         while cursor < history.len() {
@@ -58,7 +53,6 @@ pub(super) fn mend(history: &mut Vec<Value>) {
             replies.push(reply.clone());
             cursor += 1;
         }
-
         if replies.len() == wanted.len() {
             kept.push(message.clone());
             kept.extend(replies);
@@ -67,12 +61,10 @@ pub(super) fn mend(history: &mut Vec<Value>) {
     }
     *history = kept;
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
     #[test]
     fn a_turn_that_stopped_early_does_not_poison_the_next_one() {
         let mut history = vec![json!({"role": "system", "content": "briefing"})];
@@ -87,9 +79,7 @@ mod tests {
         }));
         history.push(json!({"role": "tool", "tool_call_id": "a", "content": "started"}));
         history.push(json!({"role": "user", "content": "hello?"}));
-
         mend(&mut history);
-
         assert!(
             history.iter().all(|message| message.get("tool_calls").is_none()),
             "a tool call with no answers is refused by the API, so it cannot stay"
@@ -100,7 +90,6 @@ mod tests {
         );
         assert_eq!(history.last().expect("tail")["content"], "hello?");
     }
-
     #[test]
     fn a_complete_tool_turn_survives_mending() {
         let mut history = vec![json!({"role": "system", "content": "briefing"})];
@@ -111,13 +100,10 @@ mod tests {
             "tool_calls": [{"id": "a", "type": "function", "function": {"name": "goto", "arguments": "{}"}}],
         }));
         history.push(json!({"role": "tool", "tool_call_id": "a", "content": "started"}));
-
         let before = history.clone();
         mend(&mut history);
-
         assert_eq!(history, before, "a well-formed transcript is left alone");
     }
-
     #[test]
     fn trimming_never_separates_a_tool_call_from_its_result() {
         let mut history = vec![json!({"role": "system", "content": "briefing"})];
@@ -133,7 +119,6 @@ mod tests {
             trim(&mut history);
             mend(&mut history);
         }
-
         for (index, message) in history.iter().enumerate() {
             if message.get("role").and_then(Value::as_str) != Some("tool") {
                 continue;
@@ -148,7 +133,6 @@ mod tests {
             );
         }
     }
-
     #[test]
     fn history_keeps_the_briefing_and_the_recent_past() {
         let mut history = vec![json!({"role": "system", "content": "briefing"})];

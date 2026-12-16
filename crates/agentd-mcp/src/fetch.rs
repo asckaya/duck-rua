@@ -1,7 +1,5 @@
 use reqwest::Response;
-
 pub const MAX_BODY: usize = 10 << 20;
-
 pub async fn capped(response: Response, what: &str) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     let mut response = response;

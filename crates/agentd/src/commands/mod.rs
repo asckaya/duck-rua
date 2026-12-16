@@ -4,7 +4,6 @@ mod serve;
 mod think;
 #[cfg(feature = "wake")]
 mod wake;
-
 pub(crate) use one_shot::{act, goto, observe, step, stop, walk, where_is};
 pub(crate) use serve::{Faces, serve};
 #[cfg(feature = "think")]

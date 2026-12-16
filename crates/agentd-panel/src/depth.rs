@@ -1,7 +1,5 @@
-use std::path::Path;
-
 use agentd_core::{TofHealth as Health, TofReading as Reading, TofZone};
-
+use std::path::Path;
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum Cell {
@@ -9,14 +7,12 @@ pub enum Cell {
     Empty { none: bool },
     Failed { failed: u8 },
 }
-
 #[derive(Debug, serde::Serialize)]
 pub struct Nearest {
     pub row: usize,
     pub col: usize,
     pub m: f64,
 }
-
 #[derive(Debug, serde::Serialize)]
 pub struct Depth {
     pub connected: bool,
@@ -32,23 +28,27 @@ pub struct Depth {
     pub nearest: Option<Nearest>,
     pub cells: Vec<Cell>,
 }
-
 impl Depth {
     pub fn of(reading: Option<&Reading>, health: &Health, socket: &Path) -> Self {
-        let mut cells = Vec::new();
+        let (mut cells, mut valid, mut nearest) = (Vec::new(), 0usize, None);
         if let Some(reading) = reading {
-            cells.reserve(usize::from(reading.rows) * usize::from(reading.cols));
-            for row in 0..usize::from(reading.rows) {
-                for column in 0..usize::from(reading.cols) {
-                    cells.push(match reading.zone(row, column) {
-                        TofZone::Range(mm) => Cell::Ranged { m: f64::from(mm) / 1000.0 },
-                        TofZone::NoTarget => Cell::Empty { none: true },
-                        TofZone::Unusable(status) => Cell::Failed { failed: status },
-                    });
+            let cols = usize::from(reading.cols).max(1);
+            cells.reserve(usize::from(reading.rows) * cols);
+            for index in 0..usize::from(reading.rows) * cols {
+                let (row, col) = (index / cols, index % cols);
+                match reading.zone_at(index) {
+                    TofZone::Range(mm) => {
+                        valid += 1;
+                        if nearest.is_none_or(|(_, _, best)| mm < best) {
+                            nearest = Some((row, col, mm));
+                        }
+                        cells.push(Cell::Ranged { m: f64::from(mm) / 1000.0 });
+                    }
+                    TofZone::NoTarget => cells.push(Cell::Empty { none: true }),
+                    TofZone::Unusable(status) => cells.push(Cell::Failed { failed: status }),
                 }
             }
         }
-
         Self {
             connected: health.connected,
             sensor: health.sensor.clone(),
@@ -59,12 +59,8 @@ impl Depth {
             cols: reading.map_or(0, |reading| reading.cols),
             seq: reading.map(|reading| reading.seq),
             at_us: reading.map(|reading| reading.at_us),
-            valid: reading.map(Reading::valid),
-            nearest: reading.and_then(Reading::nearest).map(|(row, col, mm)| Nearest {
-                row,
-                col,
-                m: f64::from(mm) / 1000.0,
-            }),
+            valid: reading.map(|_| valid),
+            nearest: nearest.map(|(row, col, mm)| Nearest { row, col, m: f64::from(mm) / 1000.0 }),
             cells,
         }
     }

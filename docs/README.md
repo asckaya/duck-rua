@@ -1,23 +1,6 @@
 # Docs
-
-> **English** · [中文](zh-CN/pages.md)
-
-| Question | Page |
-|---|---|
-| What is this? | [`../README.md`](../README.md) |
-| Layers, vocabulary | [`architecture.md`](architecture.md) |
-| Rates, gait windows, guard order | [`contracts.md`](contracts.md) |
-| Tool behaviour, jobs, stop reasons | [`tools.md`](tools.md) |
-| Panel routes and streams | [`panel.md`](panel.md) |
-| ASR / TTS endpoints | [`voice.md`](voice.md) |
-| Wake words | [`wake.md`](wake.md) |
-| Deploy and cross-compile | [`deploy.md`](deploy.md) |
-| Simulator, ports, dead zones | [`simulator.md`](simulator.md) |
-| MCP clients | [`clients.md`](clients.md) |
-| Training contract | [`interface.md`](interface.md) |
-
-The source is the specification: `crates/agentd-mcp/src/catalog.rs` (names, descriptions, schemas),
-`crates/agentd-panel/src/routes.rs` (routes), `crates/agentd-core/src/guard.rs` (guard order).
-
-Chinese mirrors: [`zh-CN/pages.md`](zh-CN/pages.md), plus [`zh-CN/sim.md`](zh-CN/sim.md) and
-[`zh-CN/web.md`](zh-CN/web.md) for the two source trees. `cargo xtask docs` checks links.
+English: [README](../README.md) · [Architecture](architecture.md) · [Contracts](contracts.md) · [Tools](tools.md) · [Panel](panel.md) · [Voice](voice.md) · [Wake](wake.md) · [Deploy](deploy.md) · [Simulator](simulator.md) · [Clients](clients.md) · [Interface](interface.md).
+中文: [入口](zh-CN/pages.md) · [README](../README.md) · [sim](../sim/README.md) · [web](../web/README.md) · [rua_env](../python/rua_env/README.md).
+Source is the specification. `cargo xtask docs` checks links.
+[中文 README](zh-CN/README.md) · [中文贡献](zh-CN/CONTRIBUTING.md) · [NOTICE](../NOTICE.md) · [Contributing](../CONTRIBUTING.md).
+[中文 sim](zh-CN/sim.md) · [中文 web](zh-CN/web.md).

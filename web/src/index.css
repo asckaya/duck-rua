@@ -178,6 +178,36 @@ nav button[aria-pressed='true'] {
   background: radial-gradient(ellipse at 45% 98%, #1a2239, transparent 74%), #0d0f14;
   box-shadow: inset 0 0 0 1px #ffffff09;
 }
+.webrtc-stage {
+  container-type: size;
+  overflow: hidden;
+}
+.webrtc-video {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #05080c;
+  transform: translate(-50%, -50%);
+}
+.webrtc-video.turn90,
+.webrtc-video.turn270 {
+  width: 100cqh;
+  height: 100cqw;
+  max-width: none;
+  max-height: none;
+}
+.webrtc-video.turn90 {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.webrtc-video.turn180 {
+  transform: translate(-50%, -50%) rotate(180deg);
+}
+.webrtc-video.turn270 {
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
 .camera-placeholder {
   container-type: size;
   isolation: isolate;

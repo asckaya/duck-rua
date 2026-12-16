@@ -22,9 +22,13 @@ Share the port with `/mcp`: `serve --web --addr 0.0.0.0:8770 --http 0.0.0.0:8770
 
 ## Pictures
 
-Both streams are `multipart/x-mixed-replace` (`/api/frame.mjpg`, `/api/view.mjpg`), one capture loop
-per source for all viewers. Measured 8.7 fps head camera, 10 fps simulator view
-(`FRAME_GAP = 110 ms`, `VIEW_GAP = 100 ms`).
+The head camera is shown through a direct WebRTC stream from `mediad` (`ws://<robot>:8443` by default),
+so the capture pipeline stays active and its auto-exposure converges. The browser rewrites
+`.local` ICE candidates to the address reported by `/api/peer`; if signalling or ICE fails, or for
+remote/tunnel access where port 8443 is unreachable, the page falls back to the
+`multipart/x-mixed-replace` snapshot stream `/api/frame.mjpg`. The simulator view remains
+`/api/view.mjpg`. Both HTTP streams use one capture loop per source for all viewers; model tools
+(`see`, `scan`) keep using `/api/frame` snapshots.
 
 The head camera is portrait: the IMX219 is mounted rotated 90°; `mediad` reports the angle and the
 MuJoCo camera rolls by the same angle.
@@ -60,7 +64,7 @@ echo cancellation, so turns are half duplex.
 
 | path | purpose |
 |---|---|
-| `/api/status`, `/api/state`, `/api/tof`, `/api/skills`, `/api/sounds` | readouts |
+| `/api/status`, `/api/state`, `/api/tof`, `/api/peer`, `/api/skills`, `/api/sounds` | readouts |
 | `/api/frame[.mjpg]`, `/api/view[.mjpg]` | pictures |
 | `/api/config` GET/POST, `/api/test` POST | settings (keys answer `key_set`) |
 | `/api/chat`, `/api/chat/new`, `/api/tool` | conversation and direct tool calls |

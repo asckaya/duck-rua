@@ -12,8 +12,6 @@ mod render;
 pub use llm::{Call, Llm, Message, Reasoning};
 pub use render::{Picture, pictures, render};
 
-const MAX_STEPS: usize = 8;
-
 #[derive(Debug, Clone)]
 pub enum Event {
     Tool { name: String, args: Value },
@@ -84,7 +82,7 @@ impl Brain {
         self.history.push(user_message(utterance));
         let mut nudged = false;
 
-        for _ in 0..MAX_STEPS {
+        for _ in 0..self.llm.max_steps() {
             let message = match self.chat(&mut emit).await {
                 Ok(message) => message,
                 Err(said) => {

@@ -9,6 +9,7 @@ type Fields = {
   model: string;
   key: string;
   reasoning: string;
+  maxSteps: string;
   cameraUrl: string;
   cameraWidth: string;
   viewHost: string;
@@ -28,6 +29,7 @@ const BLANK: Fields = {
   model: '',
   key: '',
   reasoning: '',
+  maxSteps: '200',
   cameraUrl: '',
   cameraWidth: '512',
   viewHost: '',
@@ -118,6 +120,7 @@ export function Settings({
           model: config.llm.model,
           key: '',
           reasoning: config.llm.reasoning === 'none' ? 'off' : config.llm.reasoning,
+          maxSteps: String(config.llm.max_steps ?? 200),
           cameraUrl: config.camera.url,
           cameraWidth: String(config.camera.width),
           viewHost: config.view.host,
@@ -157,6 +160,7 @@ export function Settings({
       model: trimmed(fields.model),
       key: trimmed(fields.key) || null,
       reasoning: trimmed(fields.reasoning),
+      max_steps: Math.max(1, Math.trunc(Number(fields.maxSteps)) || 200),
     },
     camera: {
       url: trimmed(fields.cameraUrl),
@@ -367,6 +371,17 @@ export function Settings({
                       ))}
                     </select>
                   </Field>
+                  <Field
+                    label={t('最大步数', 'Max step count')}
+                    value={fields.maxSteps}
+                    onChange={set('maxSteps')}
+                    type="number"
+                    aside={<span className="font-mono text-[11px] text-ink-3">≥ 1</span>}
+                    hint={t(
+                      '单轮对话中模型与工具最多往返的次数，默认 200。',
+                      'Maximum model-tool round trips in one turn. Defaults to 200.',
+                    )}
+                  />
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="ghost" onClick={probe} disabled={testing || !fields.base}>
                       {testing ? <Loader2 size={11} className="animate-spin" /> : null}

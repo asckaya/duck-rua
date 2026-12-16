@@ -93,6 +93,7 @@ pub struct Llm {
     reasoning: Option<Reasoning>,
     /// `Some(false)` is a model known not to look at pictures. `None` is "nobody said".
     vision: Option<bool>,
+    max_steps: usize,
     client: reqwest::Client,
 }
 
@@ -115,7 +116,9 @@ impl Llm {
             asked => Some(Reasoning::parse(asked).map_err(|said| format!("[llm] reasoning: {said}"))?),
         };
         Ok(Some(
-            Self::new(base_url, model, config.llm.key.clone().filter(|key| !key.is_empty())).with_reasoning(reasoning),
+            Self::new(base_url, model, config.llm.key.clone().filter(|key| !key.is_empty()))
+                .with_reasoning(reasoning)
+                .with_max_steps(config.llm.max_steps),
         ))
     }
 
@@ -127,6 +130,7 @@ impl Llm {
             key: key.filter(|key| !key.is_empty()),
             reasoning: None,
             vision: None,
+            max_steps: agentd_config::DEFAULT_MAX_STEPS,
             client,
         }
     }
@@ -149,6 +153,15 @@ impl Llm {
 
     pub fn vision(&self) -> Option<bool> {
         self.vision
+    }
+
+    pub fn with_max_steps(mut self, max_steps: usize) -> Self {
+        self.max_steps = max_steps.max(1);
+        self
+    }
+
+    pub fn max_steps(&self) -> usize {
+        self.max_steps.max(1)
     }
 
     pub async fn ping(&self) -> Result<String, String> {

@@ -70,6 +70,8 @@ struct LlmUpdate {
     reasoning: Option<String>,
     #[serde(default)]
     vision: Option<String>,
+    #[serde(default)]
+    max_steps: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,7 +131,14 @@ pub(crate) async fn write_config(
                 ));
             }
         };
-        config.llm = LlmConfig { base, model: llm.model.trim().to_owned(), key, reasoning, vision };
+        let max_steps = match llm.max_steps {
+            None => config.llm.max_steps,
+            Some(0) => {
+                return Err((StatusCode::BAD_REQUEST, "[llm] max_steps must be at least 1".to_owned()));
+            }
+            Some(steps) => steps,
+        };
+        config.llm = LlmConfig { base, model: llm.model.trim().to_owned(), key, reasoning, vision, max_steps };
     }
 
     if let Some(camera) = update.camera {

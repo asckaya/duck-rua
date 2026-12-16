@@ -32,4 +32,4 @@ curl -s -X POST localhost:8771/mcp   -H 'content-type: application/json'   -H 'a
 
 ## 内置循环
 
-`agentd think "go look a metre away"`：每轮一个动作，滚动时域，最多 8 步，保留 24 条历史。
+`agentd think "go look a metre away"`：每轮一个动作，滚动时域，最多 `[llm] max_steps` 步（默认 200），保留 24 条历史。

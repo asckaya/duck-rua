@@ -21,8 +21,11 @@ cargo build --features web,fake
 
 ## 画面
 
-两路都是 `multipart/x-mixed-replace`（`/api/frame.mjpg`、`/api/view.mjpg`），每个源一个采集循环，
-所有观众共享。实测头部相机 8.7 fps，仿真视角 10 fps（`FRAME_GAP = 110 ms`、`VIEW_GAP = 100 ms`）。
+头部相机优先通过 `mediad` 的 WebRTC 流播放（默认 `ws://<robot>:8443`），让摄像头采集持续运行、
+自动曝光能稳定收敛。浏览器会用 `/api/peer` 返回的本机地址改写 `.local` ICE 候选；信令/ICE 失败
+或通过隧道等无法直连 8443 的场景，页面自动降级到 `/api/frame.mjpg`。仿真视角仍走
+`/api/view.mjpg`。HTTP 快照每个源一个采集循环、所有观众共享；模型工具 `see`/`scan` 仍然使用
+`/api/frame` 单帧。
 
 头部相机是竖的：IMX219 旋转 90° 安装；`mediad` 报告角度，MuJoCo 相机同角度滚转。
 
@@ -52,7 +55,7 @@ cargo build --features web,fake
 
 | 路径 | 用途 |
 |---|---|
-| `/api/status`、`/api/state`、`/api/tof`、`/api/skills`、`/api/sounds` | 读数 |
+| `/api/status`、`/api/state`、`/api/tof`、`/api/peer`、`/api/skills`、`/api/sounds` | 读数 |
 | `/api/frame[.mjpg]`、`/api/view[.mjpg]` | 画面 |
 | `/api/config` GET/POST、`/api/test` POST | 设置（key 只回答 `key_set`） |
 | `/api/chat`、`/api/chat/new`、`/api/tool` | 对话与直接调用 |

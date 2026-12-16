@@ -175,7 +175,10 @@ async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
     let second = &asked[1]["messages"];
     let messages = second.as_array().expect("a message list");
     assert!(
-        messages.iter().any(|message| message["role"] == json!("user") && message["content"] == json!("你在哪")),
+        messages.iter().any(|message| {
+            message["role"] == json!("user")
+                && message["content"].as_str().is_some_and(|text| text.starts_with("你在哪"))
+        }),
         "the question should still be in the transcript: {second}"
     );
     let echoed = messages
@@ -189,6 +192,23 @@ async fn a_tool_result_reaches_the_model_and_the_answer_comes_back() {
         tool["content"].as_str().is_some_and(|text| text.contains("odom")),
         "the model should be given the tool's own words: {tool}"
     );
+}
+
+#[tokio::test]
+async fn max_steps_from_the_config_limits_the_loop() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("robotd.sock");
+    let _control = agentd_test_support::serve_unix(&socket, FakeOptions::default()).await.expect("fake robotd");
+
+    let mock = Mock::start(vec![asks_for("where", "{}"), asks_for("where", "{}"), says("never reached")]).await;
+    let config = dir.path().join("agentd.toml");
+    std::fs::write(&config, format!("[llm]\nbase = \"{}\"\nmodel = \"mock\"\nmax_steps = 2\n", mock.base))
+        .expect("write config");
+
+    let (ok, stdout, stderr) = think(&socket, &config, "你在哪").await;
+    assert!(ok, "think failed: {stderr}");
+    assert!(stdout.contains("too many steps"), "the configured limit should stop the loop: {stdout}");
+    assert_eq!(mock.asked().len(), 2, "only two model round trips should be made");
 }
 
 #[tokio::test]

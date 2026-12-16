@@ -8,6 +8,9 @@ pub const DEFAULT_CAMERA_WIDTH: u32 = 512;
 
 pub const DEFAULT_VIEW_WIDTH: u32 = 480;
 
+/// How many model-tool round trips one turn may take before the agent stops.
+pub const DEFAULT_MAX_STEPS: usize = 200;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -132,7 +135,7 @@ impl WakeConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LlmConfig {
     pub base: String,
@@ -146,6 +149,21 @@ pub struct LlmConfig {
     /// A text-only model behind a gateway that accepts the request answers 400 about images, and
     /// that costs one round trip per session — `off` is for a robot that knows.
     pub vision: String,
+    /// How many model-tool round trips one turn may take.
+    pub max_steps: usize,
+}
+
+impl Default for LlmConfig {
+    fn default() -> Self {
+        Self {
+            base: String::new(),
+            model: String::new(),
+            key: None,
+            reasoning: String::new(),
+            vision: String::new(),
+            max_steps: DEFAULT_MAX_STEPS,
+        }
+    }
 }
 
 impl LlmConfig {
@@ -237,6 +255,7 @@ impl Config {
                 "base": self.llm.base,
                 "model": self.llm.model,
                 "reasoning": self.llm.reasoning,
+                "max_steps": self.llm.max_steps,
                 "key_set": self.llm.key.as_deref().is_some_and(|key| !key.is_empty()),
             },
             "camera": {
@@ -292,6 +311,7 @@ mod tests {
         let config = Config::load(&path).expect("load");
         assert_eq!(config.llm.model, "m");
         assert_eq!(config.llm.reasoning, "", "absent means the server decides, not `none`");
+        assert_eq!(config.llm.max_steps, DEFAULT_MAX_STEPS, "absent uses the default step limit");
     }
 
     #[test]
@@ -305,6 +325,7 @@ mod tests {
                 key: Some("sk-not-a-real-key".into()),
                 reasoning: "off".into(),
                 vision: String::new(),
+                max_steps: 37,
             },
             camera: CameraConfig { url: "http://127.0.0.1:8080/frame".into(), width: 640, degrade: true },
             ..Config::default()
@@ -322,6 +343,7 @@ mod tests {
                 key: Some("sk-secret".into()),
                 reasoning: String::new(),
                 vision: String::new(),
+                max_steps: DEFAULT_MAX_STEPS,
             },
             camera: CameraConfig::default(),
             ..Config::default()

@@ -46,5 +46,5 @@ hosts = ["radxa-zero3"]
 
 ## Built-in loop
 
-`agentd think "go look a metre away"`: one action per turn, receding horizon, at most 8 steps,
-24 messages of history.
+`agentd think "go look a metre away"`: one action per turn, receding horizon, at most
+`[llm] max_steps` model-tool steps (default 200), 24 messages of history.

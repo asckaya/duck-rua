@@ -1,9 +1,10 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::Json;
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{ConnectInfo, DefaultBodyLimit};
 use axum::routing::{get, post};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
@@ -26,6 +27,7 @@ fn router(panel: Panel) -> Router {
         .route("/api/openapi.json", get(openapi::spec))
         .route("/api/docs", get(openapi::docs))
         .route("/api/tof", get(telemetry::tof))
+        .route("/api/peer", get(peer))
         .route("/api/frame", get(frames::frame))
         .route("/api/view", get(frames::view_frame))
         .route("/api/config", get(settings::read_config).post(settings::write_config))
@@ -54,6 +56,14 @@ fn router(panel: Panel) -> Router {
         .layer(TraceLayer::new_for_http())
         .layer(CatchPanicLayer::new())
         .with_state(panel)
+}
+
+async fn peer(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Json<serde_json::Value> {
+    let ip = match addr.ip() {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
+        ip => ip,
+    };
+    Json(serde_json::json!({ "addr": ip.to_string() }))
 }
 
 pub async fn serve(
@@ -94,5 +104,5 @@ pub async fn serve(
     if mount_mcp {
         println!("tools: http://{bound}/mcp");
     }
-    axum::serve(listener, app).await
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
 }

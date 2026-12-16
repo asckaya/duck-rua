@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { Observation } from './api';
 import { useT } from './i18n';
 import { Split } from './Split';
 import { Num, cn } from './ui';
 import { useCamera, type Camera } from './useCamera';
+import { useWebrtc, type WebrtcStatus } from './useWebrtc';
 import { CameraOff, ChevronRight } from 'lucide-react';
 import { SignalBackdrop } from './icons';
 
@@ -88,6 +89,51 @@ function Pane({
   );
 }
 
+function WebrtcPane({
+  title,
+  videoRef,
+  rotation,
+  size,
+  status,
+  note,
+}: {
+  title: string;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  rotation: number;
+  size: Size | null;
+  status: WebrtcStatus;
+  note: string | null;
+}) {
+  const t = useT();
+  const turn = rotation === 90 ? 'turn90' : rotation === 180 ? 'turn180' : rotation === 270 ? 'turn270' : '';
+
+  return (
+    <div className="relative min-w-0 overflow-hidden">
+      <div className="webrtc-stage absolute inset-0">
+        <video ref={videoRef} className={cn('webrtc-video', turn)} autoPlay muted playsInline />
+      </div>
+      {status !== 'live' && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-void/60 px-3 text-center">
+          <span className="font-mono text-[11px] text-ink-3">
+            {t('连接实时画面…', 'Connecting live view…')}
+          </span>
+          {note ? <span className="max-w-full text-[11px] text-ink-3">{note}</span> : null}
+        </div>
+      )}
+      <span
+        className={cn(
+          'pointer-events-none absolute left-2 top-2 z-20 rounded-[3px] px-1.5 py-[1px]',
+          'bg-black/40 font-mono text-[11px] text-white backdrop-blur-sm',
+          status !== 'live' && 'hidden',
+        )}
+      >
+        {title}
+        {size ? ` ${size.w}×${size.h}` : ''}
+      </span>
+    </div>
+  );
+}
+
 function Strip({ observation, stateText }: { observation: Observation | null; stateText: string | null }) {
   const t = useT();
   if (!observation) {
@@ -145,12 +191,21 @@ export function Eyes({
 }: Props) {
   const t = useT();
   const plate = useRef<HTMLDivElement>(null);
-  const head = useCamera('/api/frame', 320);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [fallback, setFallback] = useState(false);
+  const head = useCamera('/api/frame', 320, fallback);
+  const webrtc = useWebrtc(videoRef, !fallback, () => setFallback(true));
   const sim = useCamera('/api/view', 420, simEnabled);
   const both = simEnabled && !!(sim.url || sim.stream);
 
   const [headSize, setHeadSize] = useState<Size | null>(null);
   const [simSize, setSimSize] = useState<Size | null>(null);
+  const headW = webrtc.size?.w;
+  const headH = webrtc.size?.h;
+
+  useEffect(() => {
+    if (headW && headH) setHeadSize({ w: headW, h: headH });
+  }, [headW, headH]);
 
   const aspect = (size: Size | null) => (size && size.w > 0 && size.h > 0 ? size.w / size.h : null);
   const headAspect = aspect(headSize);
@@ -177,31 +232,42 @@ export function Eyes({
           className="grid h-full"
           style={{ gridTemplateColumns: both ? `${headShare}fr ${1 - headShare}fr` : '1fr' }}
         >
-          <Pane
-            title={t('头相机', 'Head camera')}
-            camera={head}
-            onExpand={onExpand}
-            onSize={setHeadSize}
-            empty={
-              <>
-                <SignalBackdrop />
-                <div className="camera-message flex flex-col items-center">
-                  <CameraOff size={30} strokeWidth={1.3} className="mb-4 text-ink-3" />
-                  <b className="text-[16px] font-medium tracking-tight">
-                    {t('等待相机信号', 'Waiting for camera')}
-                  </b>
-                  <button
-                    type="button"
-                    title={head.note ?? undefined}
-                    className="mt-2 inline-flex items-center gap-1 text-[13px] text-pond hover:underline"
-                    onClick={openSettings}
-                  >
-                    {t('检查画面来源', 'Check camera settings')} <ChevronRight size={14} />
-                  </button>
-                </div>
-              </>
-            }
-          />
+          {fallback ? (
+            <Pane
+              title={t('头相机', 'Head camera')}
+              camera={head}
+              onExpand={onExpand}
+              onSize={setHeadSize}
+              empty={
+                <>
+                  <SignalBackdrop />
+                  <div className="camera-message flex flex-col items-center">
+                    <CameraOff size={30} strokeWidth={1.3} className="mb-4 text-ink-3" />
+                    <b className="text-[16px] font-medium tracking-tight">
+                      {t('等待相机信号', 'Waiting for camera')}
+                    </b>
+                    <button
+                      type="button"
+                      title={head.note ?? undefined}
+                      className="mt-2 inline-flex items-center gap-1 text-[13px] text-pond hover:underline"
+                      onClick={openSettings}
+                    >
+                      {t('检查画面来源', 'Check camera settings')} <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </>
+              }
+            />
+          ) : (
+            <WebrtcPane
+              title={t('头相机', 'Head camera')}
+              videoRef={videoRef}
+              rotation={webrtc.rotation}
+              size={webrtc.size}
+              status={webrtc.status}
+              note={webrtc.note}
+            />
+          )}
           {both && (
             <Pane
               title={t('仿真视', 'Sim view')}

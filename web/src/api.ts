@@ -146,7 +146,7 @@ export type AsrConfig = SpeechConfig & { language: string | null };
 export type TtsConfig = SpeechConfig & { voice: string; format: string };
 
 export type Config = {
-  llm: { base: string; model: string; key_set: boolean; reasoning: string };
+  llm: { base: string; model: string; key_set: boolean; reasoning: string; max_steps: number };
   camera: { url: string; width: number };
   view: { host: string };
   asr: AsrConfig;
@@ -154,7 +154,7 @@ export type Config = {
 };
 
 export type ConfigPatch = {
-  llm?: { base: string; model: string; key: string | null; reasoning: string };
+  llm?: { base: string; model: string; key: string | null; reasoning: string; max_steps: number };
   camera?: { url: string; width: number };
   view?: { host: string };
   asr?: { base: string; model: string; key: string | null; language: string };

@@ -96,14 +96,3 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
-          body: |
-            0.3.0: personality files, structured logging, runtime cleanup and hot-path improvements.
-
-            - Optional `SOUL.md` next to the configuration shapes the system prompt.
-            - `max_steps` is configurable; the panel prefers WebRTC for the head camera.
-            - Structured logging with filter control, optional `--log-file`, and text/JSON output.
-            - Removed legacy daemon capability probing and unnecessary fallbacks.
-            - Faster depth projection, single-write IPC, shared observation grids, and TTS client reuse.
-            - Docs and comments condensed; contracts remain in source.
-            - `agentd` and `puppet` for Linux x86_64 (glibc/static musl), Linux aarch64 (static musl), and macOS arm64.
-            - `rua_env` wheels use the CPython 3.12 stable ABI for Linux x86_64/aarch64 and macOS arm64.
